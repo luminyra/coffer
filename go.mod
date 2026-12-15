@@ -7,14 +7,12 @@ require (
 	github.com/luminyra/cask v0.4.1
 	github.com/luminyra/codec v0.4.0
 	github.com/luminyra/conf v0.4.0
-	github.com/luminyra/dock v0.1.0
 	github.com/luminyra/ioc v0.2.0
 	github.com/luminyra/obs/otelcask v0.1.2
 	github.com/luminyra/obs/telemetry v0.6.1
 	github.com/luminyra/seal v0.6.0
 	github.com/luminyra/sl v0.6.0
 	github.com/luminyra/srv v0.6.0
-	github.com/luminyra/tide v0.3.0
 	github.com/luminyra/trans v0.6.0
 	github.com/luminyra/veto v0.3.1
 	github.com/luminyra/wake v0.1.0
@@ -41,7 +39,6 @@ require (
 	github.com/luminyra/obs v0.1.3 // indirect
 	github.com/luminyra/resil v0.6.1 // indirect
 	github.com/luminyra/rx v0.3.0 // indirect
-	github.com/luminyra/tick v0.3.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect

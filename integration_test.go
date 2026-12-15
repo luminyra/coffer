@@ -13,7 +13,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	osexec "os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,7 +21,6 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/luminyra/cask"
-	"github.com/luminyra/coffer/examples/aha"
 	"github.com/luminyra/coffer/sdk"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/wake"
@@ -265,99 +263,6 @@ func TestCredentialLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	denied("agent", input)
-	var pilotCalls int32
-	if dir := os.Getenv("AHA_SERVER"); dir != "" {
-		trial := grant(true)
-		key := id()
-		pilotDB := database(t)
-		cfg := aha.Config{
-			Binding: aha.Binding{Owner: "u-00000001", Agent: "a-abc00123", Repository: "123", Credential: m.ID, Grant: trial.ID},
-			Key:     key, Tokens: func() (string, string, error) { return "alice", "agent", nil }, Ward: client, Coffer: c}
-		pilot, err := aha.New(pilotDB, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		initialPilot := pilot
-		var lostResponse atomic.Bool
-		bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/approve" && lostResponse.CompareAndSwap(false, true) {
-				rec := httptest.NewRecorder()
-				initialPilot.ServeHTTP(rec, r)
-				if rec.Code != 200 {
-					t.Errorf("approval %d", rec.Code)
-				}
-				w.WriteHeader(502)
-				return
-			}
-			initialPilot.ServeHTTP(w, r)
-		}))
-		defer bridge.Close()
-		cmd := osexec.CommandContext(ctx, "bun", "test", "server/coffer-pilot.test.ts")
-		cmd.Dir = dir
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "TEST_PILOT=" + bridge.URL, "TEST_PILOT_KEY=" + key}
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
-		pilotCalls = 1
-		if count.Load() != 2 {
-			t.Fatal("pilot call count")
-		}
-		call := func(path, request, ticket string, status int) string {
-			t.Helper()
-			body, _ := json.Marshal(map[string]string{"owner": "u-00000001", "agent": "a-abc00123", "repository": "123", "request": request, "ticket": ticket})
-			r := httptest.NewRequest("POST", path, bytes.NewReader(body))
-			r.Header.Set("Authorization", "Bearer "+key)
-			w := httptest.NewRecorder()
-			pilot.ServeHTTP(w, r)
-			if w.Code != status {
-				t.Fatal(path, w.Code)
-			}
-			if status == 200 && path != "/propose" {
-				var o sdk.Operation
-				if json.Unmarshal(w.Body.Bytes(), &o) != nil || o.ID == "" || o.State != "success" || len(o.Issues) != 1 {
-					t.Fatal("recovery", o)
-				}
-				return o.ID
-			}
-			var res struct{ Ticket string }
-			if status == 200 {
-				if json.Unmarshal(w.Body.Bytes(), &res) != nil || res.Ticket == "" {
-					t.Fatal("ticket")
-				}
-			}
-			return res.Ticket
-		}
-		// Simulate process failure after Coffer commits and before Tide can finish.
-		interrupted := call("/propose", "interrupted", "", 200)
-		call("/recover", "interrupted", interrupted, 409)
-		if _, err = pilotDB.Pool().Exec(`ALTER TABLE aha_approval ADD CONSTRAINT inject_failure CHECK (state <> 'finished') NOT VALID`); err != nil {
-			t.Fatal(err)
-		}
-		call("/approve", "interrupted", interrupted, 503)
-		if _, err = pilotDB.Pool().Exec("ALTER TABLE aha_approval DROP CONSTRAINT inject_failure"); err != nil {
-			t.Fatal(err)
-		}
-		pilot, err = aha.New(pilotDB, cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		recovered := call("/recover", "interrupted", interrupted, 200)
-		if again := call("/approve", "interrupted", interrupted, 200); again != recovered {
-			t.Fatal("changed result")
-		}
-		pilotCalls++
-		pending := call("/propose", "restart", "", 200)
-		call("/approve", "different", pending, 409)
-		if _, err := client.Revoke(ctx, "alice", trial.ID); err != nil {
-			t.Fatal(err)
-		}
-		call("/approve", "restart", pending, 403)
-		call("/recover", "interrupted", interrupted, 403)
-		call("/propose", "later", "", 403)
-		if count.Load() != 1+pilotCalls {
-			t.Fatal("revoked pilot reached GitHub")
-		}
-	}
 	g = grant(true)
 	input.Grant = g.ID
 	if _, err = c.Invoke(ctx, "agent", m.ID, "dual", input); !errors.Is(err, sdk.ErrApproval) {
@@ -380,7 +285,7 @@ func TestCredentialLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if count.Load() != 2+pilotCalls {
+	if count.Load() != 2 {
 		t.Fatal(count.Load())
 	}
 	ticket, err = c.Approve(ctx, "alice", m.ID, "blocked", input)
@@ -403,7 +308,7 @@ func TestCredentialLifecycle(t *testing.T) {
 			t.Fatal(o, err)
 		}
 	}
-	if count.Load() != 3+pilotCalls {
+	if count.Load() != 3 {
 		t.Fatal(count.Load())
 	}
 	var versions []sdk.Metadata
@@ -505,7 +410,7 @@ func TestCredentialLifecycle(t *testing.T) {
 	if !found {
 		t.Fatal("missing outage audit")
 	}
-	if count.Load() != 3+pilotCalls {
+	if count.Load() != 3 {
 		t.Fatal(count.Load())
 	}
 }

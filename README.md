@@ -43,48 +43,15 @@ Provision keys separately from the database. Start with `go run ./cmd/coffer`. U
 
 ## Key rotation, backup and rollback
 
-Back up the database and both sets of keys separately. First make the new encryption key readable by every replica, then put it first everywhere. Run `go run ./cmd/coffer rekey` until it reports zero changed versions. Each update authenticates the old ciphertext, checks that it has not changed and commits alongside its audit event. A failed batch can restart from the beginning. Keep older keys for backups still encrypted under them. Restore to an isolated database and verify all versions before serving traffic. To roll back the pilot, disable new calls, inspect pending operations and retain the database, grant revocations and keyring.
+Back up the database and both sets of keys separately. First make the new encryption key readable by every replica, then put it first everywhere. Run `go run ./cmd/coffer rekey` until it reports zero changed versions. Each update authenticates the old ciphertext, checks that it has not changed and commits alongside its audit event. A failed batch can restart from the beginning. Keep older keys for backups still encrypted under them. Restore to an isolated database and verify all versions before serving traffic. To roll back, disable new calls, inspect pending operations and retain the database, grant revocations and keyring.
 
-This checkout uses local Ward authz and Seal Safe changes through go.work. Standalone builds require releases containing those APIs. No production credentials or live upstream are needed for the tests.
-
-## AHA pilot
-
-With the adjacent Ward checkout and Docker available, install Hub dependencies once
-with `bun install --frozen-lockfile --ignore-scripts` in aha-server. From coffer run
-`AHA_SERVER=../../aha-ai-labs/aha-server make check`. TestCredentialLifecycle
-is the executable SDK walkthrough. It creates disposable users, registers a test
-credential, grants, calls, revokes and reads audit records. The optional Bun test
-uses a temporary Hub, a real SSE stream and two concurrent approval responses.
-Expect all Go packages to pass. Temporary databases and Hub files are removed
-on exit. No production login, GitHub token or Ward dashboard is required.
-
-For a single trusted Hub run `go run ./cmd/aha-pilot` with a separate PostgreSQL
-schema in PILOT_DATABASE_URL, COFFER_WARD_ORIGIN, PILOT_COFFER_ORIGIN,
-PILOT_OWNER and PILOT_AGENT (stable Hub IDs), PILOT_CREDENTIAL, PILOT_GRANT
-(approval required), PILOT_REPOSITORY (numeric ID), and PILOT_OWNER_FILE and
-PILOT_AGENT_FILE pointing to private, externally refreshed Ward token files.
-The Hub is trusted to attest the owner's approval. Share a random 32-byte
-hex AHA_COFFER_KEY only between the pilot and Hub. Configure the Hub with
-AHA_COFFER_ORIGIN=http://127.0.0.1:9147 and TOOL_APPROVALS=on.
-Tide creates aha_approval at startup. Back up and restore this table with
-the Hub's cards. Rejections are final in the Hub. Unclaimed proposals expire
-after 24h, swept on access. Interrupted executions time out to unknown after
-one minute and require reconciliation by ticket in Coffer audit. Never replay
-a lost request with a fresh key. To roll back, remove the Hub origin, stop
-the bridge, revoke the delegation in Ward and retain the table for audit.
+No production credentials or live upstream are needed for the tests.
 
 ## Interrupted operations and reviews
 
 Reviews live in the operation_reviews table. Invoke,
 Operation and Recover all report a pending claim older than one minute
 as unknown. A later authoritative response can complete that claim.
-
-The bridge accepts POST /recover with the original binding, request and
-ticket. It checks Ward and Tide, and uses the read-only SDK Recover method
-for running, timed-out or finished executions. It cannot approve a pending
-ticket. Only an active matching delegation, consumed approval and active
-credential can return saved issues. Missing evidence yields unknown.
-The Hub makes one recovery lookup on a lost approval response.
 
 Credential managers can call Unresolved (GET /v1/credentials/{id}/unresolved)
 to list the oldest 100 outstanding unknown operations, then Resolve

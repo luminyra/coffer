@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+Released as `v0.3.0`.
+
+- Removed `cmd/aha-pilot` and `examples/aha`, which served one particular consumer; Coffer keeps no consumer-specific code. It no longer depends on dock or tide.
+
 ## [0.2.0] - 2026-12-15
 
 Released as `v0.2.0`.
