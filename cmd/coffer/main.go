@@ -1,11 +1,11 @@
 // Command coffer serves the Ward-backed credential API.
 //
-//	coffer [-config coffer.yaml]        serve
-//	coffer rekey [-config coffer.yaml]  seal every version under the first key
-//	coffer check [-config coffer.yaml]  validate the configuration and exit
+//	coffer [-config coffer.toml]        serve
+//	coffer rekey [-config coffer.toml]  seal every version under the first key
+//	coffer check [-config coffer.toml]  validate the configuration and exit
 //	coffer version                      print the version
 //
-// Settings come from flags, COFFER_ variables and the YAML file that
+// Settings come from flags, COFFER_ variables and the TOML file that
 // -config or COFFER_CONFIG names; coffer -h lists them.
 package main
 

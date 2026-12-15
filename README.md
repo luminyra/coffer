@@ -32,7 +32,7 @@ Use a dedicated empty PostgreSQL database and database role for Coffer. The serv
 | COFFER_INTERNAL_ADDR | `/livez`, `/readyz` and `/metrics`, default 127.0.0.1:8175 |
 | COFFER_TELEMETRY_OTLP_ENDPOINT | Optional OTLP/gRPC collector for traces, metrics and logs |
 
-Each setting can also come from a flag or from the YAML file that `-config` or COFFER_CONFIG names; `go run ./cmd/coffer -h` lists them all, with defaults, and marks the secret ones, which the startup log redacts. `coffer check` validates the configuration and exits. Errors are `application/problem+json` responses; the SDK reads only their status codes.
+Each setting can also come from a flag or from the TOML file that `-config` or COFFER_CONFIG names; `go run ./cmd/coffer -h` lists them all, with defaults, and marks the secret ones, which the startup log redacts. `coffer check` validates the configuration and exits. Errors are `application/problem+json` responses; the SDK reads only their status codes.
 
 Provision keys separately from the database. Start with `go run ./cmd/coffer`. Use the Go client, [`github.com/luminyra/coffer/sdk`](sdk), a module of its own whose package is named `coffer` (`import coffer "github.com/luminyra/coffer/sdk"`, then `coffer.New`), and [authz.NewClient](https://pkg.go.dev/github.com/luminyra/ward/authz#NewClient) with current Ward access tokens. Use opaque random idempotency keys (1–100 ASCII letters, digits, underscores or hyphens). Never place credential material in those keys.
 

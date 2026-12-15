@@ -9,7 +9,7 @@ import (
 	"os"
 
 	"github.com/luminyra/cask"
-	"github.com/luminyra/codec/yaml"
+	"github.com/luminyra/codec/toml"
 	"github.com/luminyra/conf"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/seal/safe"
@@ -20,35 +20,35 @@ import (
 )
 
 // Config is coffer's configuration. Each setting comes, in this order of
-// precedence, from a flag, a COFFER_ variable, the YAML file that -config
+// precedence, from a flag, a COFFER_ variable, the TOML file that -config
 // or COFFER_CONFIG names, or its default.
 type Config struct {
 	// Addr is the address of the credential API. Keep it on loopback or
 	// behind TLS.
-	Addr string `yaml:"addr" env:"ADDR" default:"127.0.0.1:8174" usage:"address of the credential API"`
+	Addr string `toml:"addr" env:"ADDR" default:"127.0.0.1:8174" usage:"address of the credential API"`
 	// WardOrigin is Ward's origin: HTTPS, or HTTP on loopback.
-	WardOrigin string `yaml:"ward_origin" env:"WARD_ORIGIN" required:"true" usage:"Ward origin, HTTPS or loopback HTTP"`
+	WardOrigin string `toml:"ward_origin" env:"WARD_ORIGIN" required:"true" usage:"Ward origin, HTTPS or loopback HTTP"`
 	// Keys is the Seal Safe keyring that encrypts credentials: base64 keys
 	// of 32 bytes, each optionally after an ID and a colon, separated by
 	// spaces. The first one seals.
-	Keys string `yaml:"keys" env:"KEYS" required:"true" secret:"true" usage:"Seal Safe keyring, space-separated id:base64 keys"`
+	Keys string `toml:"keys" env:"KEYS" required:"true" secret:"true" usage:"Seal Safe keyring, space-separated id:base64 keys"`
 	// DigestKey is the stable base64 key of 32 bytes for registration
 	// fingerprints, separate from Keys.
-	DigestKey string          `yaml:"digest_key" env:"DIGEST_KEY" required:"true" secret:"true" usage:"base64 32-byte key for registration fingerprints"`
-	Database  cask.PoolConfig `yaml:"database" env:"DATABASE"`
-	Internal  Internal        `yaml:"internal" env:"INTERNAL"`
+	DigestKey string          `toml:"digest_key" env:"DIGEST_KEY" required:"true" secret:"true" usage:"base64 32-byte key for registration fingerprints"`
+	Database  cask.PoolConfig `toml:"database" env:"DATABASE"`
+	Internal  Internal        `toml:"internal" env:"INTERNAL"`
 	// AccessLog logs each request to the credential API.
-	AccessLog bool             `yaml:"access_log" env:"ACCESS_LOG" usage:"log each API request"`
-	Log       sl.Config        `yaml:"log" env:"LOG"`
-	Telemetry telemetry.Config `yaml:"telemetry" env:"TELEMETRY"`
-	Lifecycle srv.Config       `yaml:"lifecycle" env:"LIFECYCLE"`
+	AccessLog bool             `toml:"access_log" env:"ACCESS_LOG" usage:"log each API request"`
+	Log       sl.Config        `toml:"log" env:"LOG"`
+	Telemetry telemetry.Config `toml:"telemetry" env:"TELEMETRY"`
+	Lifecycle srv.Config       `toml:"lifecycle" env:"LIFECYCLE"`
 }
 
 // Internal serves /livez, /readyz and /metrics, which clients must not
 // reach.
 type Internal struct {
-	Addr     string `yaml:"addr" env:"ADDR" default:"127.0.0.1:8175" usage:"address of /livez, /readyz and /metrics"`
-	Disabled bool   `yaml:"disabled" env:"DISABLED" usage:"serve no internal listener"`
+	Addr     string `toml:"addr" env:"ADDR" default:"127.0.0.1:8175" usage:"address of /livez, /readyz and /metrics"`
+	Disabled bool   `toml:"disabled" env:"DISABLED" usage:"serve no internal listener"`
 }
 
 // Validate checks the keys and Ward's origin that are set, without
@@ -81,7 +81,7 @@ func Program(lookup func(string) (string, bool), out io.Writer) conf.Program {
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
-	return conf.Program{Name: "coffer", Decode: yaml.Unmarshal, Keys: "yaml", Env: true, Lookup: lookup, Output: out}
+	return conf.Program{Name: "coffer", Decode: toml.Unmarshal, Keys: "toml", Env: true, Lookup: lookup, Output: out}
 }
 
 // Load reads and validates the configuration. A problem with it is a usage

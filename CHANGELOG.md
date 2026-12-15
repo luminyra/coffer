@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+Released as `v0.5.0`.
+
+- **Breaking:** the configuration file is TOML; `-config` and `COFFER_CONFIG` name a `.toml` file. Variables and flags are unchanged.
+- Require cask v0.5.0, codec v0.5.0, conf v0.5.0, obs/telemetry v0.7.0, seal v0.7.0, sl v0.7.0, srv v0.7.0, wake v0.2.0 and ward v0.13.0.
+
 ## [0.4.0] - 2026-12-15
 
 Released as `v0.4.0`, with `sdk/v0.1.0`.

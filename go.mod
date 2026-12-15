@@ -4,20 +4,20 @@ go 1.27
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/luminyra/cask v0.4.1
-	github.com/luminyra/codec v0.4.0
+	github.com/luminyra/cask v0.5.0
+	github.com/luminyra/codec v0.5.0
 	github.com/luminyra/coffer/sdk v0.1.0
-	github.com/luminyra/conf v0.4.0
+	github.com/luminyra/conf v0.5.0
 	github.com/luminyra/ioc v0.2.0
 	github.com/luminyra/obs/otelcask v0.1.2
-	github.com/luminyra/obs/telemetry v0.6.1
-	github.com/luminyra/seal v0.6.0
-	github.com/luminyra/sl v0.6.0
-	github.com/luminyra/srv v0.6.0
+	github.com/luminyra/obs/telemetry v0.7.0
+	github.com/luminyra/seal v0.7.0
+	github.com/luminyra/sl v0.7.0
+	github.com/luminyra/srv v0.7.0
 	github.com/luminyra/trans v0.6.0
 	github.com/luminyra/veto v0.3.1
-	github.com/luminyra/wake v0.1.0
-	github.com/luminyra/ward v0.12.0
+	github.com/luminyra/wake v0.2.0
+	github.com/luminyra/ward v0.13.0
 )
 
 require (
