@@ -18,7 +18,7 @@ require (
 	github.com/luminyra/trans v0.6.0
 	github.com/luminyra/veto v0.3.1
 	github.com/luminyra/wake v0.1.0
-	github.com/luminyra/ward v0.11.0
+	github.com/luminyra/ward v0.12.0
 )
 
 require (

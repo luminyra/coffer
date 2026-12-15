@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
+Released as `v0.2.0`.
+
 - `cmd/coffer` runs on srv, conf, ioc, sl and obs like the other Luminyra
   services: settings also come from flags and a YAML file (`-config`,
   `COFFER_CONFIG`) with the existing `COFFER_*` variables, are validated at
@@ -16,6 +20,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - API errors are `application/problem+json` bodies with the same status
   codes as before, and a handler panic becomes a 500 problem.
 - `cmd/aha-pilot` logs through slog and shuts down gracefully.
+- Requires ward v0.12.0.
 
 ## [0.1.0] - 2026-12-15
 
