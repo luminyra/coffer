@@ -1,6 +1,4 @@
-// Package sdk is the Coffer HTTP client. Each call takes the current Ward
-// access token so that clients can refresh sessions without rebuilding it.
-package sdk
+package coffer
 
 import (
 	"bytes"
