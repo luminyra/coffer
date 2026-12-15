@@ -6,6 +6,7 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/luminyra/cask v0.4.1
 	github.com/luminyra/codec v0.4.0
+	github.com/luminyra/coffer/sdk v0.1.0
 	github.com/luminyra/conf v0.4.0
 	github.com/luminyra/ioc v0.2.0
 	github.com/luminyra/obs/otelcask v0.1.2

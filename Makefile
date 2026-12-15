@@ -15,15 +15,21 @@ fmt-check: ## Check formatting
 
 tidy: ## Verify module metadata against the published dependencies
 	$(GO) mod tidy -diff
+	cd sdk && $(GO) mod tidy -diff
 
 vet: ## Run static analysis
 	$(GO) vet ./...
+	cd sdk && $(GO) vet ./...
 
 fix: ## Fail if go fix would change a file (the CI gate)
-	@out=$$($(GO) fix -diff ./...); if [ -n "$$out" ]; then printf '%s\n' "$$out"; exit 1; fi
+	@status=0; for dir in . sdk; do \
+		out=$$(cd "$$dir" && $(GO) fix -diff ./...); \
+		if [ -n "$$out" ]; then printf '%s\n' "$$out"; status=1; fi; \
+	done; exit $$status
 
 test: ## Run randomized race tests
 	$(GO) test -race -shuffle=on -count=1 ./...
+	cd sdk && $(GO) test -race -shuffle=on -count=1 ./...
 
 integration: ## Run the PostgreSQL integration tests in Docker
 	sh integration.sh

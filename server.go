@@ -18,7 +18,7 @@ import (
 	"uuid"
 
 	"github.com/luminyra/cask"
-	"github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/wake"
@@ -39,7 +39,7 @@ type Server struct {
 
 func New(ctx context.Context, db *cask.DB, ward *authz.Client, keys *safe.Keyring, digestKey []byte) (*Server, error) {
 	if db == nil || ward == nil || keys == nil || len(digestKey) != 32 {
-		return nil, sdk.ErrInvalid
+		return nil, coffersdk.ErrInvalid
 	}
 	schema, err := fs.Sub(migrations, "migrations")
 	if err != nil {
@@ -92,7 +92,7 @@ func read(r *http.Request, input any) error {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if dec.Decode(input) != nil || dec.Decode(new(any)) != io.EOF {
-		return sdk.ErrInvalid
+		return coffersdk.ErrInvalid
 	}
 	return nil
 }
@@ -124,13 +124,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) error {
 // sdk client reads.
 func statusOf(err error) int {
 	switch {
-	case errors.Is(err, sdk.ErrDenied), errors.Is(err, authz.ErrDenied), errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, coffersdk.ErrDenied), errors.Is(err, authz.ErrDenied), errors.Is(err, sql.ErrNoRows):
 		return http.StatusForbidden
-	case errors.Is(err, sdk.ErrInvalid), errors.Is(err, authz.ErrInvalid):
+	case errors.Is(err, coffersdk.ErrInvalid), errors.Is(err, authz.ErrInvalid):
 		return http.StatusBadRequest
-	case errors.Is(err, sdk.ErrApproval):
+	case errors.Is(err, coffersdk.ErrApproval):
 		return http.StatusPreconditionRequired
-	case errors.Is(err, sdk.ErrConflict):
+	case errors.Is(err, coffersdk.ErrConflict):
 		return http.StatusConflict
 	default:
 		return http.StatusServiceUnavailable
@@ -178,9 +178,9 @@ func tenant(a authz.Actor) string {
 func (s *Server) handle(r *http.Request, token string) (any, error) {
 	ctx, id, key := r.Context(), r.PathValue("id"), r.Header.Get("Idempotency-Key")
 	if r.Pattern == "POST /v1/credentials/{id}/recover" || r.Pattern == "POST /v1/credentials/{id}/invoke" || r.Pattern == "POST /v1/credentials/{id}/approve" {
-		var input sdk.Invocation
+		var input coffersdk.Invocation
 		if !requestKey.MatchString(key) || read(r, &input) != nil {
-			return nil, sdk.ErrInvalid
+			return nil, coffersdk.ErrInvalid
 		}
 		if strings.HasSuffix(r.Pattern, "/approve") {
 			return s.approve(ctx, token, id, key, input)
@@ -198,24 +198,24 @@ func (s *Server) handle(r *http.Request, token string) (any, error) {
 		return nil, err
 	}
 	if !a.Manager {
-		return nil, sdk.ErrDenied
+		return nil, coffersdk.ErrDenied
 	}
 	if id == "" {
-		var input sdk.Registration
+		var input coffersdk.Registration
 		if !requestKey.MatchString(key) || read(r, &input) != nil || !validSecret(input.Secret) {
-			return nil, sdk.ErrInvalid
+			return nil, coffersdk.ErrInvalid
 		}
 		return s.register(ctx, a, key, input.Secret)
 	}
 	if strings.HasSuffix(r.Pattern, "/resolve") {
-		var in sdk.Review
+		var in coffersdk.Review
 		if read(r, &in) != nil {
-			return nil, sdk.ErrInvalid
+			return nil, coffersdk.ErrInvalid
 		}
 		return struct{}{}, s.resolve(ctx, a, id, in)
 	}
 	if r.Method == "GET" {
-		var m sdk.Metadata
+		var m coffersdk.Metadata
 		err := s.db.Pool().QueryRowContext(ctx, "SELECT id::text,current_version,disabled_at IS NULL FROM credentials WHERE id=$1 AND tenant=$2", id, tenant(a)).Scan(&m.ID, &m.Version, &m.Active)
 		if err != nil {
 			return nil, err
@@ -248,7 +248,7 @@ func associatedData(owner, id string, version int64) string {
 	return string(data)
 }
 
-func (s *Server) register(ctx context.Context, a authz.Actor, key, secret string) (m sdk.Metadata, err error) {
+func (s *Server) register(ctx context.Context, a authz.Actor, key, secret string) (m coffersdk.Metadata, err error) {
 	owner := tenant(a)
 	mac := hmac.New(sha256.New, s.digestKey)
 	mac.Write([]byte(owner + "\x00" + a.User + "\x00" + key + "\x00" + secret))
@@ -272,11 +272,11 @@ func (s *Server) register(ctx context.Context, a authz.Actor, key, secret string
 				return err
 			}
 			if !hmac.Equal(stored, fingerprint) {
-				return sdk.ErrConflict
+				return coffersdk.ErrConflict
 			}
 			return nil
 		}
-		m = sdk.Metadata{ID: id, Active: true, Version: 1}
+		m = coffersdk.Metadata{ID: id, Active: true, Version: 1}
 		if err := s.insert(ctx, owner, id, 1, secret); err != nil {
 			return err
 		}
@@ -291,23 +291,23 @@ func (s *Server) insert(ctx context.Context, owner, id string, version int64, se
 	return err
 }
 
-func (s *Server) record(ctx context.Context, a authz.Actor, m sdk.Metadata, action, key string) error {
+func (s *Server) record(ctx context.Context, a authz.Actor, m coffersdk.Metadata, action, key string) error {
 	_, err := s.audit.Record(ctx, wake.Event{Stream: tenant(a), Actor: wake.UserActor(a.User), Action: action, Resource: wake.Resource{Type: "credential", ID: m.ID}, Outcome: wake.Success, RequestID: key, Attrs: map[string]any{"version": m.Version, "candidate": m.Candidate}})
 	return err
 }
 
-func (s *Server) change(r *http.Request, a authz.Actor, id string) (m sdk.Metadata, err error) {
-	var rotation sdk.Rotation
-	var activation sdk.Activation
+func (s *Server) change(r *http.Request, a authz.Actor, id string) (m coffersdk.Metadata, err error) {
+	var rotation coffersdk.Rotation
+	var activation coffersdk.Activation
 	action := r.Pattern[strings.LastIndex(r.Pattern, "/")+1:]
 	switch action {
 	case "versions":
 		if read(r, &rotation) != nil || !validSecret(rotation.Secret) {
-			return m, sdk.ErrInvalid
+			return m, coffersdk.ErrInvalid
 		}
 	case "activate":
 		if read(r, &activation) != nil {
-			return m, sdk.ErrInvalid
+			return m, coffersdk.ErrInvalid
 		}
 	}
 	owner := tenant(a)
@@ -328,7 +328,7 @@ func (s *Server) change(r *http.Request, a authz.Actor, id string) (m sdk.Metada
 			m.Active = false
 		} else {
 			if !m.Active {
-				return sdk.ErrDenied
+				return coffersdk.ErrDenied
 			}
 			var last int64
 			if err = tx.QueryRowContext(ctx, "SELECT max(version) FROM credential_versions WHERE credential=$1", id).Scan(&last); err != nil {
@@ -336,7 +336,7 @@ func (s *Server) change(r *http.Request, a authz.Actor, id string) (m sdk.Metada
 			}
 			if action == "versions" {
 				if rotation.Expected != m.Version {
-					return sdk.ErrConflict
+					return coffersdk.ErrConflict
 				}
 				m.Candidate = last + 1
 				if err = s.insert(ctx, owner, id, m.Candidate, rotation.Secret); err != nil {
@@ -344,7 +344,7 @@ func (s *Server) change(r *http.Request, a authz.Actor, id string) (m sdk.Metada
 				}
 			} else {
 				if activation.Expected != m.Version || activation.Candidate <= m.Version || activation.Candidate > last {
-					return sdk.ErrConflict
+					return coffersdk.ErrConflict
 				}
 				var ciphertext string
 				if err = tx.QueryRowContext(ctx, "SELECT ciphertext FROM credential_versions WHERE credential=$1 AND version=$2", id, activation.Candidate).Scan(&ciphertext); err != nil {

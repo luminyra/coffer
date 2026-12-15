@@ -21,7 +21,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/luminyra/cask"
-	"github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/wake"
 	"github.com/luminyra/ward/authz"
@@ -148,7 +148,7 @@ func TestCredentialLifecycle(t *testing.T) {
 	web.Config.Handler = s.Handler()
 	web.Start()
 	defer web.Close()
-	c, err := sdk.New(web.URL)
+	c, err := coffersdk.New(web.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,10 +159,10 @@ func TestCredentialLifecycle(t *testing.T) {
 	if again, err := c.Register(ctx, "alice", "reg", secret); err != nil || again != m {
 		t.Fatal(again, err)
 	}
-	if _, err := c.Register(ctx, "alice", "reg", "other"); !errors.Is(err, sdk.ErrConflict) {
+	if _, err := c.Register(ctx, "alice", "reg", "other"); !errors.Is(err, coffersdk.ErrConflict) {
 		t.Fatal(err)
 	}
-	if _, err := c.Describe(ctx, "agent", m.ID); !errors.Is(err, sdk.ErrDenied) {
+	if _, err := c.Describe(ctx, "agent", m.ID); !errors.Is(err, coffersdk.ErrDenied) {
 		t.Fatal(err)
 	}
 	scope := authz.Scope{Target: "coffer", Action: authz.Issues, Repository: "123", Resource: m.ID}
@@ -176,14 +176,14 @@ func TestCredentialLifecycle(t *testing.T) {
 	}
 	expired := grant(false)
 	exec("UPDATE ward_delegations SET expires_at=now() WHERE id=$1", expired.ID)
-	if _, err := c.Invoke(ctx, "agent", m.ID, "expired", sdk.Invocation{Grant: expired.ID, Repository: "123"}); !errors.Is(err, sdk.ErrDenied) {
+	if _, err := c.Invoke(ctx, "agent", m.ID, "expired", coffersdk.Invocation{Grant: expired.ID, Repository: "123"}); !errors.Is(err, coffersdk.ErrDenied) {
 		t.Fatal(err)
 	}
 	g := grant(false)
-	input := sdk.Invocation{Grant: g.ID, Repository: "123"}
-	denied := func(token string, in sdk.Invocation) {
+	input := coffersdk.Invocation{Grant: g.ID, Repository: "123"}
+	denied := func(token string, in coffersdk.Invocation) {
 		t.Helper()
-		if _, err := c.Invoke(ctx, token, m.ID, "blocked", in); !errors.Is(err, sdk.ErrDenied) {
+		if _, err := c.Invoke(ctx, token, m.ID, "blocked", in); !errors.Is(err, coffersdk.ErrDenied) {
 			t.Fatalf("%s: %v", token, err)
 		}
 	}
@@ -219,14 +219,14 @@ func TestCredentialLifecycle(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].ID != op.ID {
 		t.Fatal(rows, err)
 	}
-	review := sdk.Review{Operation: op.ID, Finding: "observed", Evidence: "case-1"}
-	if err = c.Resolve(ctx, "agent", m.ID, review); !errors.Is(err, sdk.ErrDenied) {
+	review := coffersdk.Review{Operation: op.ID, Finding: "observed", Evidence: "case-1"}
+	if err = c.Resolve(ctx, "agent", m.ID, review); !errors.Is(err, coffersdk.ErrDenied) {
 		t.Fatal(err)
 	}
 	if err = c.Resolve(ctx, "alice", m.ID, review); err != nil {
 		t.Fatal(err)
 	}
-	if err = c.Resolve(ctx, "alice", m.ID, review); !errors.Is(err, sdk.ErrConflict) {
+	if err = c.Resolve(ctx, "alice", m.ID, review); !errors.Is(err, coffersdk.ErrConflict) {
 		t.Fatal(err)
 	}
 	if rows, err = c.Unresolved(ctx, "alice", m.ID); err != nil || len(rows) != 0 {
@@ -248,12 +248,12 @@ func TestCredentialLifecycle(t *testing.T) {
 	}
 	raceResult := make(chan error, 1)
 	go func() {
-		raceResult <- c.Resolve(ctx, "alice", m.ID, sdk.Review{Operation: competing, Finding: "observed", Evidence: "late-result"})
+		raceResult <- c.Resolve(ctx, "alice", m.ID, coffersdk.Review{Operation: competing, Finding: "observed", Evidence: "late-result"})
 	}()
 	if _, err = db.Pool().Exec("UPDATE operations SET state='success' WHERE id=$1", competing); err != nil {
 		t.Fatal(err)
 	}
-	if e := <-raceResult; e != nil && !errors.Is(e, sdk.ErrConflict) {
+	if e := <-raceResult; e != nil && !errors.Is(e, coffersdk.ErrConflict) {
 		t.Fatal(e)
 	}
 	if final, e := c.Operation(ctx, "agent", competing); e != nil || final.State != "success" {
@@ -265,7 +265,7 @@ func TestCredentialLifecycle(t *testing.T) {
 	denied("agent", input)
 	g = grant(true)
 	input.Grant = g.ID
-	if _, err = c.Invoke(ctx, "agent", m.ID, "dual", input); !errors.Is(err, sdk.ErrApproval) {
+	if _, err = c.Invoke(ctx, "agent", m.ID, "dual", input); !errors.Is(err, coffersdk.ErrApproval) {
 		t.Fatal(err)
 	}
 	ticket, err := c.Approve(ctx, "alice", m.ID, "dual", input)
@@ -297,8 +297,8 @@ func TestCredentialLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	denied("agent", input)
-	input = sdk.Invocation{Grant: grant(false).ID, Repository: "123"}
-	if _, err = c.Invoke(ctx, "agent", m.ID, "req", input); !errors.Is(err, sdk.ErrConflict) {
+	input = coffersdk.Invocation{Grant: grant(false).ID, Repository: "123"}
+	if _, err = c.Invoke(ctx, "agent", m.ID, "req", input); !errors.Is(err, coffersdk.ErrConflict) {
 		t.Fatal(err)
 	}
 	drop.Store(true)
@@ -311,9 +311,9 @@ func TestCredentialLifecycle(t *testing.T) {
 	if count.Load() != 3 {
 		t.Fatal(count.Load())
 	}
-	var versions []sdk.Metadata
+	var versions []coffersdk.Metadata
 	for range 2 {
-		candidate, err := c.Rotate(ctx, "alice", m.ID, sdk.Rotation{Secret: secret, Expected: 1})
+		candidate, err := c.Rotate(ctx, "alice", m.ID, coffersdk.Rotation{Secret: secret, Expected: 1})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -321,7 +321,7 @@ func TestCredentialLifecycle(t *testing.T) {
 	}
 	for _, candidate := range versions {
 		go func() {
-			_, err := c.Activate(ctx, "alice", m.ID, sdk.Activation{Expected: 1, Candidate: candidate.Candidate})
+			_, err := c.Activate(ctx, "alice", m.ID, coffersdk.Activation{Expected: 1, Candidate: candidate.Candidate})
 			results <- err
 		}()
 	}
@@ -329,7 +329,7 @@ func TestCredentialLifecycle(t *testing.T) {
 	for range 2 {
 		if err = <-results; err == nil {
 			wins++
-		} else if !errors.Is(err, sdk.ErrConflict) {
+		} else if !errors.Is(err, coffersdk.ErrConflict) {
 			t.Fatal(err)
 		}
 	}
@@ -394,7 +394,7 @@ func TestCredentialLifecycle(t *testing.T) {
 		t.Fatal("version swap was not detected", err)
 	}
 	ward.Close()
-	if _, err = c.Invoke(ctx, "agent", m.ID, "offline", input); !errors.Is(err, sdk.ErrUnavailable) {
+	if _, err = c.Invoke(ctx, "agent", m.ID, "offline", input); !errors.Is(err, coffersdk.ErrUnavailable) {
 		t.Fatal(err)
 	}
 	page, err := s.audit.Query(ctx, wake.Query{Stream: tenant(a), ResourceID: m.ID})

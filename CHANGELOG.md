@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+Released as `v0.4.0`, with `sdk/v0.1.0`.
+
+### Changed
+
+- **Breaking:** the Go client is the module `github.com/luminyra/coffer/sdk`, and its package is named `coffer` instead of `sdk`: import it as `coffer "github.com/luminyra/coffer/sdk"` and call `coffer.New`. Its API is otherwise unchanged, and it no longer brings Coffer's server dependencies along.
+
 ## [0.3.0] - 2026-12-15
 
 Released as `v0.3.0`.
