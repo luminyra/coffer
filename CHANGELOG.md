@@ -6,6 +6,17 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- `cmd/coffer` runs on srv, conf, ioc, sl and obs like the other Luminyra
+  services: settings also come from flags and a YAML file (`-config`,
+  `COFFER_CONFIG`) with the existing `COFFER_*` variables, are validated at
+  startup and logged with secrets redacted; `coffer check` and
+  `coffer version` are new. An internal listener (`COFFER_INTERNAL_ADDR`,
+  default 127.0.0.1:8175) serves `/livez`, `/readyz` with a PostgreSQL check,
+  and `/metrics`; requests and queries are traced through OpenTelemetry.
+- API errors are `application/problem+json` bodies with the same status
+  codes as before, and a handler panic becomes a 500 problem.
+- `cmd/aha-pilot` logs through slog and shuts down gracefully.
+
 ## [0.1.0] - 2026-12-15
 
 Released as `v0.1.0`.

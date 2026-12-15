@@ -20,6 +20,7 @@ import (
 	"github.com/luminyra/cask"
 	"github.com/luminyra/coffer/sdk"
 	"github.com/luminyra/seal/safe"
+	"github.com/luminyra/trans"
 	"github.com/luminyra/wake"
 	"github.com/luminyra/ward/authz"
 )
@@ -62,21 +63,29 @@ func New(ctx context.Context, db *cask.DB, ward *authz.Client, keys *safe.Keyrin
 	return &Server{db, ward, keys, append([]byte(nil), digestKey...), audit, gh}, nil
 }
 
+// Handler serves the credential API. Errors are application/problem+json
+// responses whose status codes the [sdk] client maps back to its errors; a
+// panic in a handler becomes a 500 problem.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/credentials", s.serve)
-	mux.HandleFunc("GET /v1/credentials/{id}", s.serve)
-	mux.HandleFunc("GET /v1/credentials/{id}/audit", s.serve)
-	mux.HandleFunc("POST /v1/credentials/{id}/versions", s.serve)
-	mux.HandleFunc("POST /v1/credentials/{id}/activate", s.serve)
-	mux.HandleFunc("POST /v1/credentials/{id}/disable", s.serve)
-	mux.HandleFunc("POST /v1/credentials/{id}/approve", s.serve)
-	mux.HandleFunc("POST /v1/credentials/{id}/invoke", s.serve)
-	mux.HandleFunc("GET /v1/operations/{id}", s.serve)
-	mux.HandleFunc("POST /v1/credentials/{id}/recover", s.serve)
-	mux.HandleFunc("GET /v1/credentials/{id}/unresolved", s.serve)
-	mux.HandleFunc("POST /v1/credentials/{id}/resolve", s.serve)
-	return mux
+	h := trans.HandlerFunc(s.serve)
+	for _, pattern := range []string{
+		"POST /v1/credentials",
+		"GET /v1/credentials/{id}",
+		"GET /v1/credentials/{id}/audit",
+		"POST /v1/credentials/{id}/versions",
+		"POST /v1/credentials/{id}/activate",
+		"POST /v1/credentials/{id}/disable",
+		"POST /v1/credentials/{id}/approve",
+		"POST /v1/credentials/{id}/invoke",
+		"GET /v1/operations/{id}",
+		"POST /v1/credentials/{id}/recover",
+		"GET /v1/credentials/{id}/unresolved",
+		"POST /v1/credentials/{id}/resolve",
+	} {
+		mux.Handle(pattern, h)
+	}
+	return trans.Chain(mux, trans.Recover(nil))
 }
 
 func read(r *http.Request, input any) error {
@@ -90,37 +99,73 @@ func read(r *http.Request, input any) error {
 
 var requestKey = regexp.MustCompile("^[a-zA-Z0-9_-]{1,100}$")
 
-func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Cache-Control", "no-store")
 	r.Body = http.MaxBytesReader(w, r.Body, 32768)
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || token == "" {
-		w.WriteHeader(401)
-		return
+		return statusError{http.StatusUnauthorized, nil}
 	}
 	if id := r.PathValue("id"); id != "" {
 		u, err := uuid.Parse(id)
 		if err != nil || u.String() != id {
-			w.WriteHeader(400)
-			return
+			return statusError{http.StatusBadRequest, err}
 		}
 	}
 	result, err := s.handle(r, token)
+	if err != nil {
+		return statusError{statusOf(err), err}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	return json.NewEncoder(w).Encode(result)
+}
+
+// statusOf returns the HTTP status of a failed request, the contract the
+// sdk client reads.
+func statusOf(err error) int {
 	switch {
 	case errors.Is(err, sdk.ErrDenied), errors.Is(err, authz.ErrDenied), errors.Is(err, sql.ErrNoRows):
-		w.WriteHeader(403)
+		return http.StatusForbidden
 	case errors.Is(err, sdk.ErrInvalid), errors.Is(err, authz.ErrInvalid):
-		w.WriteHeader(400)
+		return http.StatusBadRequest
 	case errors.Is(err, sdk.ErrApproval):
-		w.WriteHeader(428)
+		return http.StatusPreconditionRequired
 	case errors.Is(err, sdk.ErrConflict):
-		w.WriteHeader(409)
-	case err != nil:
-		w.WriteHeader(503)
+		return http.StatusConflict
 	default:
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(result)
+		return http.StatusServiceUnavailable
 	}
+}
+
+// statusError gives err the public form of its status: the status text and
+// the canonical code, nothing of err itself, which stays in the chain for
+// the log.
+type statusError struct {
+	status int
+	err    error
+}
+
+func (e statusError) Error() string {
+	if e.err == nil {
+		return http.StatusText(e.status)
+	}
+	return http.StatusText(e.status) + ": " + e.err.Error()
+}
+
+func (e statusError) Unwrap() error { return e.err }
+
+func (e statusError) Problem() *trans.Problem {
+	code := map[int]trans.Code{
+		http.StatusBadRequest:           trans.InvalidArgument,
+		http.StatusUnauthorized:         trans.Unauthenticated,
+		http.StatusForbidden:            trans.PermissionDenied,
+		http.StatusConflict:             trans.Aborted,
+		http.StatusPreconditionRequired: trans.FailedPrecondition,
+	}[e.status]
+	if code == trans.OK {
+		code = trans.Unavailable
+	}
+	return &trans.Problem{Status: e.status, Code: code, Message: http.StatusText(e.status)}
 }
 
 func tenant(a authz.Actor) string {

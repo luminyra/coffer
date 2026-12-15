@@ -1,0 +1,57 @@
+package app
+
+import (
+	"bytes"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"github.com/luminyra/seal/safe"
+)
+
+func env(m map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+}
+
+func TestLoadKeepsTheEnvironmentNames(t *testing.T) {
+	key := safe.GenerateKey()
+	lookup := env(map[string]string{
+		"COFFER_DATABASE_URL": "postgres://coffer:hunter2@db/coffer",
+		"COFFER_WARD_ORIGIN":  "https://ward.example",
+		"COFFER_KEYS":         "1:" + key,
+		"COFFER_DIGEST_KEY":   key,
+		"COFFER_ADDR":         "127.0.0.1:9000",
+	})
+	cfg, err := Load(nil, lookup, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Addr != "127.0.0.1:9000" || cfg.Internal.Addr != "127.0.0.1:8175" || cfg.Database.URL == "" {
+		t.Fatalf("unexpected configuration %+v", cfg)
+	}
+	var log bytes.Buffer
+	slog.New(slog.NewJSONHandler(&log, nil)).Info("config", slog.Any("config", Program(lookup, io.Discard).Redact(cfg)))
+	for _, secret := range []string{key, "hunter2"} {
+		if strings.Contains(log.String(), secret) {
+			t.Fatalf("secret logged: %s", log.String())
+		}
+	}
+}
+
+func TestLoadRejectsInvalidKeys(t *testing.T) {
+	_, err := Load(nil, env(map[string]string{
+		"COFFER_DATABASE_URL": "postgres://db/coffer",
+		"COFFER_WARD_ORIGIN":  "http://ward.example",
+		"COFFER_KEYS":         "not-a-key",
+		"COFFER_DIGEST_KEY":   "short",
+	}), io.Discard)
+	for _, field := range []string{"ward_origin", "keys", "digest_key"} {
+		if err == nil || !strings.Contains(err.Error(), field) {
+			t.Fatalf("error %v does not name %s", err, field)
+		}
+	}
+	if strings.Contains(err.Error(), "not-a-key") {
+		t.Fatal("error repeats a secret")
+	}
+}

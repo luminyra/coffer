@@ -1,81 +1,60 @@
-// Command coffer serves the Ward-backed credential API on loopback.
+// Command coffer serves the Ward-backed credential API.
+//
+//	coffer [-config coffer.yaml]        serve
+//	coffer rekey [-config coffer.yaml]  seal every version under the first key
+//	coffer check [-config coffer.yaml]  validate the configuration and exit
+//	coffer version                      print the version
+//
+// Settings come from flags, COFFER_ variables and the YAML file that
+// -config or COFFER_CONFIG names; coffer -h lists them.
 package main
 
 import (
 	"context"
-	"errors"
-	"log"
-	"net/http"
+	"fmt"
+	"io"
 	"os"
-	"os/signal"
-	"syscall"
-	"time"
+	"runtime/debug"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/luminyra/cask"
-	"github.com/luminyra/coffer"
-	"github.com/luminyra/seal/safe"
-	"github.com/luminyra/ward/authz"
+	"github.com/luminyra/coffer/internal/app"
+	"github.com/luminyra/srv"
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := run(ctx); err != nil {
-		log.Fatal(err)
-	}
+	srv.Main(func(ctx context.Context) error { return run(ctx, os.Args[1:], os.Stdout, nil) })
 }
 
-func run(ctx context.Context) error {
-	ward, err := authz.NewClient(os.Getenv("COFFER_WARD_ORIGIN"))
-	if err != nil {
-		return err
+func run(ctx context.Context, args []string, stdout io.Writer, lookup func(string) (string, bool)) error {
+	command := ""
+	if len(args) > 0 {
+		command = args[0]
 	}
-	keys, err := safe.ParseKeyring(os.Getenv("COFFER_KEYS"))
-	if err != nil {
-		return err
-	}
-	digest, err := safe.ParseKey(os.Getenv("COFFER_DIGEST_KEY"))
-	if err != nil {
-		return err
-	}
-	dsn := os.Getenv("COFFER_DATABASE_URL")
-	if dsn == "" {
-		return errors.New("COFFER_DATABASE_URL is required")
-	}
-	db, err := cask.Open("pgx", cask.PoolConfig{URL: dsn}, cask.Config{Dialect: cask.Postgres})
-	if err != nil {
-		return errors.New("cannot open Coffer database")
-	}
-	defer db.Close()
-	service, err := coffer.New(ctx, db, ward, keys, digest)
-	if err != nil {
-		return errors.New("cannot initialize Coffer schema or keys")
-	}
-	if len(os.Args) > 1 {
-		if len(os.Args) != 2 || os.Args[1] != "rekey" {
-			return errors.New("usage: coffer [rekey]")
-		}
-		count, err := service.Rekey(ctx)
+	o := app.Options{Version: version(), Lookup: lookup}
+	switch command {
+	case "rekey":
+		count, err := app.Rekey(ctx, args[1:], o)
 		if err != nil {
-			return errors.New("rekey interrupted; retain all keys and retry")
+			return err
 		}
-		log.Printf("rekeyed %d versions", count)
-		return nil
-	}
-	addr := os.Getenv("COFFER_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1:8174"
-	}
-	server := http.Server{Addr: addr, Handler: service.Handler(), ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: time.Minute}
-	done := make(chan error, 1)
-	go func() { done <- server.ListenAndServe() }()
-	select {
-	case err := <-done:
+		_, err = fmt.Fprintf(stdout, "rekeyed %d versions\n", count)
 		return err
-	case <-ctx.Done():
-		finish, cancel := context.WithTimeout(context.Background(), 40*time.Second)
-		defer cancel()
-		return server.Shutdown(finish)
+	case "check":
+		if _, err := app.Load(args[1:], lookup, stdout); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintln(stdout, "configuration ok")
+		return err
+	case "version":
+		_, err := fmt.Fprintln(stdout, version())
+		return err
 	}
+	return app.Run(ctx, args, o)
+}
+
+func version() string {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
+	}
+	return "devel"
 }
