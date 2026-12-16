@@ -6,6 +6,18 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
+Released as `v0.6.0`, with `sdk/v0.2.0`.
+
+### Added
+
+- `[discovery]` registers the API in Consul as `coffer` while it is ready, and `ward_origin = "disc:///ward-http"` reaches Ward's instances by name.
+- `[identity]`: the API serves mutual TLS with Coffer's seal/workload identity and learns the calling service, and Coffer calls Ward with it, adding a service token when it has a secret.
+- Calls to Ward get a client span, retries, a breaker and a deadline per attempt.
+- sdk: `NewWithClient` calls Coffer with a client that secures the calls, such as one with a service identity.
+- Require ward v0.15.0, seal v0.8.0, disc v0.5.0, disc/consul v0.5.0 and obs/oteltrans v0.3.0.
+
 ## [0.5.0] - 2026-12-16
 
 Released as `v0.5.0`.

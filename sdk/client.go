@@ -79,6 +79,20 @@ func New(base string) (*Client, error) {
 	return &Client{strings.TrimSuffix(base, "/"), &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
+// NewWithClient calls Coffer at origin, http or https, with client, which
+// secures the calls, such as a client with a github.com/luminyra/seal/workload
+// identity's mutual TLS. Redirects are never followed.
+func NewWithClient(origin string, client *http.Client) (*Client, error) {
+	u, err := url.Parse(origin)
+	if err != nil || client == nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		u.Path != "" && u.Path != "/" || u.Scheme != "https" && u.Scheme != "http" {
+		return nil, ErrInvalid
+	}
+	own := *client
+	own.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &Client{strings.TrimSuffix(origin, "/"), &own}, nil
+}
+
 func (c *Client) call(ctx context.Context, token, path, id, key string, in, out any) error {
 	if id != "" {
 		uid, err := uuid.Parse(id)

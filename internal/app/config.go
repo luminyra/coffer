@@ -11,8 +11,11 @@ import (
 	"github.com/luminyra/cask"
 	"github.com/luminyra/codec/toml"
 	"github.com/luminyra/conf"
+	"github.com/luminyra/disc"
+	"github.com/luminyra/disc/consul"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/seal/safe"
+	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/veto"
@@ -26,8 +29,9 @@ type Config struct {
 	// Addr is the address of the credential API. Keep it on loopback or
 	// behind TLS.
 	Addr string `toml:"addr" env:"ADDR" default:"127.0.0.1:8174" usage:"address of the credential API"`
-	// WardOrigin is Ward's origin: HTTPS, or HTTP on loopback.
-	WardOrigin string `toml:"ward_origin" env:"WARD_ORIGIN" required:"true" usage:"Ward origin, HTTPS or loopback HTTP"`
+	// WardOrigin is Ward's origin: HTTPS, or HTTP on loopback; or
+	// disc:///ward-http, Ward's HTTP instances as discovery reports them.
+	WardOrigin string `toml:"ward_origin" env:"WARD_ORIGIN" required:"true" usage:"Ward origin, HTTPS or loopback HTTP, or disc:///ward-http"`
 	// Keys is the Seal Safe keyring that encrypts credentials: base64 keys
 	// of 32 bytes, each optionally after an ID and a colon, separated by
 	// spaces. The first one seals.
@@ -42,6 +46,12 @@ type Config struct {
 	Log       sl.Config        `toml:"log" env:"LOG"`
 	Telemetry telemetry.Config `toml:"telemetry" env:"TELEMETRY"`
 	Lifecycle srv.Config       `toml:"lifecycle" env:"LIFECYCLE"`
+	// Discovery registers the credential API in Consul while coffer is
+	// ready, as coffer, and resolves a disc:/// ward_origin.
+	Discovery consul.ServiceConfig `toml:"discovery" env:"DISCOVERY"`
+	// Identity is coffer's identity among the platform's services: the API
+	// serves mutual TLS with it, and coffer calls Ward with it.
+	Identity workload.Config `toml:"identity" env:"IDENTITY"`
 }
 
 // Internal serves /livez, /readyz and /metrics, which clients must not
@@ -56,8 +66,14 @@ type Internal struct {
 func (c Config) Validate() error {
 	return veto.All(
 		veto.Field("ward_origin", c.WardOrigin, func(s string) error {
+			if _, ok := disc.Target(s); ok {
+				if !c.Discovery.Enabled {
+					return veto.Fail("DISCOVERY", "disc:/// needs discovery.enabled")
+				}
+				return nil
+			}
 			if _, err := authz.NewClient(s); s != "" && err != nil {
-				return veto.Fail("ORIGIN", "must be an HTTPS origin, or HTTP on loopback")
+				return veto.Fail("ORIGIN", "must be an HTTPS origin, HTTP on loopback, or disc:///<service>")
 			}
 			return nil
 		}),

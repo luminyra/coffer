@@ -124,3 +124,25 @@ func TestUnavailable(t *testing.T) {
 		t.Errorf("closed server: %v", err)
 	}
 }
+
+func TestNewWithClient(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"` + id + `","active":true,"version":1}`))
+	}))
+	defer srv.Close()
+	c, err := coffer.NewWithClient(srv.URL, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := c.Describe(context.Background(), "token", id); err != nil || !m.Active {
+		t.Fatal(m, err)
+	}
+	for _, origin := range []string{"", "ftp://x", "https://x/path", "https://u@x"} {
+		if _, err := coffer.NewWithClient(origin, http.DefaultClient); !errors.Is(err, coffer.ErrInvalid) {
+			t.Errorf("NewWithClient(%q) = %v", origin, err)
+		}
+	}
+	if _, err := coffer.NewWithClient("http://coffer", nil); !errors.Is(err, coffer.ErrInvalid) {
+		t.Error("nil client accepted")
+	}
+}

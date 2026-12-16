@@ -55,3 +55,26 @@ func TestLoadRejectsInvalidKeys(t *testing.T) {
 		t.Fatal("error repeats a secret")
 	}
 }
+
+func TestLoadReachesWardByName(t *testing.T) {
+	key := safe.GenerateKey()
+	vars := map[string]string{
+		"COFFER_DATABASE_URL": "postgres://db/coffer",
+		"COFFER_WARD_ORIGIN":  "disc:///ward-http",
+		"COFFER_KEYS":         "1:" + key,
+		"COFFER_DIGEST_KEY":   key,
+	}
+	if _, err := Load(nil, env(vars), io.Discard); err == nil || !strings.Contains(err.Error(), "discovery.enabled") {
+		t.Fatalf("disc:/// without discovery: %v", err)
+	}
+	vars["COFFER_DISCOVERY_ENABLED"] = "true"
+	vars["COFFER_DISCOVERY_ADDRESS"] = "coffer:8174"
+	cfg, err := Load(nil, env(vars), io.Discard)
+	if err != nil || !cfg.Discovery.Enabled {
+		t.Fatal(err)
+	}
+	vars["COFFER_IDENTITY_ENABLED"] = "true"
+	if _, err := Load(nil, env(vars), io.Discard); err == nil || !strings.Contains(err.Error(), "identity.cert_file") {
+		t.Fatalf("identity without files: %v", err)
+	}
+}

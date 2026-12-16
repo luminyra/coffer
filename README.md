@@ -25,12 +25,14 @@ Use a dedicated empty PostgreSQL database and database role for Coffer. The serv
 | Environment | Purpose |
 |---|---|
 | COFFER_DATABASE_URL | PostgreSQL DSN for the Coffer role |
-| COFFER_WARD_ORIGIN | Ward HTTPS origin, or loopback HTTP for local use |
+| COFFER_WARD_ORIGIN | Ward HTTPS origin, loopback HTTP for local use, or `disc:///ward-http` with discovery |
 | COFFER_KEYS | Seal Safe keyring, space-separated id:base64 values with 32 random bytes per key |
 | COFFER_DIGEST_KEY | Separate stable 32-byte base64 key for registration fingerprints |
 | COFFER_ADDR | API listen address, default 127.0.0.1:8174 |
 | COFFER_INTERNAL_ADDR | `/livez`, `/readyz` and `/metrics`, default 127.0.0.1:8175 |
 | COFFER_TELEMETRY_OTLP_ENDPOINT | Optional OTLP/gRPC collector for traces, metrics and logs |
+
+**Discovery and service identity.** With `[discovery]` (`COFFER_DISCOVERY_ENABLED`, `COFFER_DISCOVERY_ADDRESS` such as `coffer:8174`, `COFFER_DISCOVERY_CONSUL_ADDR`), Coffer registers its API in Consul as `coffer` while it is ready and withdraws it before it drains, so Ward reaches it with `coffer_origin = "disc:///coffer"`; and `ward_origin = "disc:///ward-http"` reaches Ward's HTTP instances the same way. With `[identity]` ([seal/workload](https://github.com/luminyra/seal/tree/main/workload): certificate, key and authorities of the platform), the API serves mutual TLS as `spiffe://<trust_domain>/coffer`, Coffer calls Ward with its certificate and, with `identity.tokens.client_secret`, a service token, and it learns from Ward's certificate or token that Ward is the one checking an owner. Ward then admits only coffer and atoll to `/v1/authz/`. Calls to Ward get a span, retries and a breaker either way. In the SDK, `coffer.NewWithClient(origin, client)` takes a client with such an identity.
 
 Each setting can also come from a flag or from the TOML file that `-config` or COFFER_CONFIG names; `go run ./cmd/coffer -h` lists them all, with defaults, and marks the secret ones, which the startup log redacts. `coffer check` validates the configuration and exits. Errors are `application/problem+json` responses; the SDK reads only their status codes.
 
