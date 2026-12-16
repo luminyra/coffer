@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `Dockerfile`, which builds coffer from the Luminyra workspace root against the libraries of go.work, as the local platform of quay's `examples/platform` does.
+
 ## [0.6.0] - 2026-12-16
 
 Released as `v0.6.0`, with `sdk/v0.2.0`.
