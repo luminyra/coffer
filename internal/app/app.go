@@ -106,12 +106,12 @@ func output(o Options) io.Writer {
 	return o.Log
 }
 
-// open opens the database. The error does not repeat the cause, which may
-// name the connection URL.
+// open opens the database. The error keeps the cause without the
+// connection URL or password.
 func open(cfg Config, hook cask.Hook) (*cask.DB, error) {
 	db, err := cask.Open("pgx", cfg.Database, cask.Config{Dialect: cask.Postgres, Hook: hook})
 	if err != nil {
-		return nil, errors.New("cannot open the Coffer database")
+		return nil, redact("cannot open the Coffer database", err, cfg.Database)
 	}
 	return db, nil
 }
@@ -129,7 +129,7 @@ func newServer(ctx context.Context, cfg Config, db *cask.DB, ward *authz.Client)
 	}
 	s, err := coffer.New(ctx, db, ward, keys, digest)
 	if err != nil {
-		return nil, errors.New("cannot initialize the Coffer schema or keys")
+		return nil, redact("cannot initialize the Coffer schema or keys", err, cfg.Database)
 	}
 	return s, nil
 }

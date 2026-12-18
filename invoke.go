@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -78,14 +79,11 @@ func (s *Server) invoke(ctx context.Context, token, id, key string, input coffer
 	}
 	d, err := s.ward.Check(ctx, token, authz.Check{GrantID: input.Grant, Scope: scope(id, input.Repository)})
 	if err != nil {
-		// Without Ward there is no verified actor. Attribute the failure
-		// to this service, never to a principal named by the client.
+		// Without Ward the caller is unauthenticated, so the failure must
+		// not reach any tenant's audit stream: anyone who knows a credential
+		// id could otherwise write into it. Log it for the operator instead.
 		if errors.Is(err, authz.ErrUnavailable) {
-			var stream string
-			if lookupErr := s.db.Pool().QueryRowContext(ctx, "SELECT tenant FROM credentials WHERE id=$1", id).Scan(&stream); lookupErr == nil {
-				_, auditErr := s.audit.Record(ctx, wake.Event{Stream: stream, Actor: wake.ServiceActor("coffer"), Action: authz.Issues, Resource: wake.Resource{Type: "credential", ID: id}, Outcome: wake.Failed, Reason: "ward_unavailable", RequestID: key})
-				return empty, errors.Join(err, auditErr)
-			}
+			slog.WarnContext(ctx, "ward unavailable for invocation", slog.String("credential", id), slog.String("request_id", key))
 		}
 		return empty, err
 	}

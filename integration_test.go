@@ -397,18 +397,15 @@ func TestCredentialLifecycle(t *testing.T) {
 	if _, err = c.Invoke(ctx, "agent", m.ID, "offline", input); !errors.Is(err, coffersdk.ErrUnavailable) {
 		t.Fatal(err)
 	}
+	// An unauthenticated caller must not write into the tenant's stream.
 	page, err := s.audit.Query(ctx, wake.Query{Stream: tenant(a), ResourceID: m.ID})
-	if err != nil || len(page.Events) == 0 {
+	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
 	for _, event := range page.Events {
-		if event.Reason == "ward_unavailable" && event.RequestID == "offline" {
-			found = true
+		if event.Reason == "ward_unavailable" || event.RequestID == "offline" {
+			t.Fatal("outage written to the tenant's audit stream", event)
 		}
-	}
-	if !found {
-		t.Fatal("missing outage audit")
 	}
 	if count.Load() != 3 {
 		t.Fatal(count.Load())

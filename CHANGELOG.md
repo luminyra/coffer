@@ -10,6 +10,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `Dockerfile`, which builds coffer from the Luminyra workspace root against the libraries of go.work, as the local platform of quay's `examples/platform` does.
 
+### Fixed
+
+- **Security:** an invocation that fails because Ward is unavailable no longer writes a `ward_unavailable` event to the credential owner's audit stream; the caller is unauthenticated, so anyone who knew a credential id could write into a tenant's audit log. Coffer logs the outage instead.
+- Startup errors keep their cause, with the database URL and password redacted, instead of only "cannot open the Coffer database" or "cannot initialize the Coffer schema or keys".
+
 ## [0.6.0] - 2026-12-16
 
 Released as `v0.6.0`, with `sdk/v0.2.0`.
