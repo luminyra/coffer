@@ -2,7 +2,7 @@ module github.com/luminyra/coffer/sdk
 
 go 1.27
 
-require github.com/luminyra/wake v0.2.0
+require github.com/luminyra/wake v0.2.1
 
 require (
 	github.com/luminyra/cask v0.6.0 // indirect
