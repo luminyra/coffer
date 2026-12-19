@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [sdk 0.2.1] - 2026-12-19
+
+Released as `sdk/v0.2.1`.
+
+### Changed
+
+- sdk requires the latest luminyra releases, wake v0.2.1 among them.
+
 ## [0.8.1] - 2026-12-19
 
 Released as `v0.8.1`.
