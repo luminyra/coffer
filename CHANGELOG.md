@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-19
+
+Released as `v0.8.1`.
+
 ### Fixed
 
 - The image exposes 8174 and 8175, the ports coffer listens on, instead of 8080 and 9100.
