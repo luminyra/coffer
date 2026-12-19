@@ -21,6 +21,8 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c86
 
 COPY --from=build /out/coffer /coffer
 USER 65532:65532
-EXPOSE 8080/tcp 9100/tcp
+# The defaults listen on loopback only; set COFFER_ADDR=0.0.0.0:8174 and
+# COFFER_INTERNAL_ADDR=0.0.0.0:8175 (or addr in the config file) to publish them.
+EXPOSE 8174/tcp 8175/tcp
 ENTRYPOINT ["/coffer"]
 CMD ["-config", "/etc/coffer/coffer.toml"]
