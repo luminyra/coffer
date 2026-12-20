@@ -146,3 +146,20 @@ func TestNewWithClient(t *testing.T) {
 		t.Error("nil client accepted")
 	}
 }
+
+func TestTransportErrorKeepsCause(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	c, err := coffer.New(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = c.Describe(ctx, "tok", id)
+	if !errors.Is(err, coffer.ErrUnavailable) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("Describe = %v, want ErrUnavailable wrapping context.Canceled", err)
+	}
+}

@@ -107,10 +107,14 @@ func (s *Server) invoke(ctx context.Context, token, id, key string, input coffer
 	if secret == "" {
 		return i.op, nil
 	}
-	// A committed claim is never issued again, including after a lost response.
-	state, issues, upstream := s.list(ctx, secret, input.Repository)
+	// A committed claim is never issued again, including after a lost
+	// response, so the call outlives the caller: a client that disconnects
+	// now must not leave the operation unknown. The GitHub client's own
+	// timeout bounds it.
+	detached := context.WithoutCancel(ctx)
+	state, issues, upstream := s.list(detached, secret, input.Repository)
 	i.op.State, i.op.Issues = state, issues
-	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	finish, cancel := context.WithTimeout(detached, 5*time.Second)
 	defer cancel()
 	_, err = s.cmd.finish.Handle(finish, finishOperation{call: &i, state: state, issues: issues, upstream: upstream})
 	return i.op, err
@@ -119,12 +123,15 @@ func (s *Server) invoke(ctx context.Context, token, id, key string, input coffer
 func (s *Server) list(ctx context.Context, secret, repo string) (string, []coffersdk.Issue, string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repositories/"+repo+"/issues", nil)
 	if err != nil {
+		slog.ErrorContext(ctx, "github request not built", slog.String("repository", repo), slog.Any("error", err))
 		return "failed", nil, ""
 	}
 	req.Header.Set("Authorization", "Bearer "+secret)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	res, err := s.github.Do(req)
 	if err != nil {
+		// The error names the URL, never the Authorization header.
+		slog.WarnContext(ctx, "github call outcome unknown", slog.String("repository", repo), slog.Any("error", err))
 		return "unknown", nil, ""
 	}
 	defer res.Body.Close()
@@ -133,6 +140,7 @@ func (s *Server) list(ctx context.Context, secret, repo string) (string, []coffe
 		ref = ""
 	}
 	if res.StatusCode != 200 {
+		slog.WarnContext(ctx, "github call failed", slog.String("repository", repo), slog.Int("status", res.StatusCode), slog.String("upstream_id", ref))
 		return "failed", nil, ref
 	}
 	var rows []struct {
@@ -141,6 +149,8 @@ func (s *Server) list(ctx context.Context, secret, repo string) (string, []coffe
 	}
 	dec := json.NewDecoder(io.LimitReader(res.Body, 4<<20))
 	if dec.Decode(&rows) != nil {
+		// The decoding error may quote the body, which may echo the secret.
+		slog.WarnContext(ctx, "github response unreadable", slog.String("repository", repo), slog.String("upstream_id", ref))
 		return "unknown", nil, ref
 	}
 	var issues []coffersdk.Issue
@@ -170,7 +180,9 @@ func (s *Server) operation(ctx context.Context, token, id string) (coffersdk.Ope
 		return op, err
 	}
 	a := d.Actor
-	a.User = d.Grantor
+	if d.Grantor != "" {
+		a.User = d.Grantor
+	}
 	if (d.Effect != authz.Allow && d.Effect != authz.NeedsApproval) || actor != d.Actor.User || tenant(a) != owner {
 		return op, coffersdk.ErrDenied
 	}

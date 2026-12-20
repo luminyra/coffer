@@ -121,9 +121,14 @@ func TestCredentialLifecycle(t *testing.T) {
 	}
 	const secret = "test-only-github-credential"
 	var count atomic.Int32
-	var drop atomic.Bool
+	var drop, hold atomic.Bool
+	held, release := make(chan struct{}), make(chan struct{})
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		count.Add(1)
+		if hold.CompareAndSwap(true, false) {
+			close(held)
+			<-release
+		}
 		if r.Method != "GET" || r.URL.RequestURI() != "/repositories/123/issues" || r.Header.Get("Authorization") != "Bearer "+secret {
 			t.Error("unexpected upstream request")
 			w.WriteHeader(400)
@@ -311,6 +316,84 @@ func TestCredentialLifecycle(t *testing.T) {
 	if count.Load() != 3 {
 		t.Fatal(count.Load())
 	}
+	drop.Store(false)
+	// Approving a request again returns its ticket while it is usable,
+	// replaces it once it has expired or the grant has changed, and is
+	// refused once the ticket has been used.
+	approved := coffersdk.Invocation{Grant: grant(true).ID, Repository: "123"}
+	first, err := c.Approve(ctx, "alice", m.ID, "replay", approved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := c.Approve(ctx, "alice", m.ID, "replay", approved); err != nil || again != first {
+		t.Fatal(again, err)
+	}
+	if _, err = db.Pool().ExecContext(ctx, "UPDATE approvals SET expires_at=now()-interval '1 second' WHERE id=$1", first.ID); err != nil {
+		t.Fatal(err)
+	}
+	renewed, err := c.Approve(ctx, "alice", m.ID, "replay", approved)
+	if err != nil || renewed == first {
+		t.Fatal(renewed, err)
+	}
+	approved.Approval = first.ID
+	if _, err = c.Invoke(ctx, "agent", m.ID, "replay", approved); !errors.Is(err, coffersdk.ErrApproval) {
+		t.Fatal(err)
+	}
+	exec("UPDATE ward_delegations SET version=version+1 WHERE id=$1", approved.Grant)
+	bumped, err := c.Approve(ctx, "alice", m.ID, "replay", approved)
+	if err != nil || bumped == renewed {
+		t.Fatal(bumped, err)
+	}
+	approved.Approval = bumped.ID
+	if o, err := c.Invoke(ctx, "agent", m.ID, "replay", approved); err != nil || o.State != "success" {
+		t.Fatal(o, err)
+	}
+	if _, err = c.Approve(ctx, "alice", m.ID, "replay", approved); !errors.Is(err, coffersdk.ErrConflict) {
+		t.Fatal(err)
+	}
+	issued, err := s.audit.Query(ctx, wake.Query{Stream: tenant(a), ResourceID: m.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	approvals := 0
+	for _, event := range issued.Events {
+		if event.Action == "credential.approve" && event.RequestID == "replay" {
+			approvals++
+		}
+	}
+	if approvals != 3 {
+		t.Fatal("approval audits:", approvals)
+	}
+	// The upstream call of a committed claim outlives a caller that
+	// disconnects: the operation still completes.
+	hold.Store(true)
+	gone, disconnect := context.WithCancel(ctx)
+	invoked := make(chan error, 1)
+	go func() {
+		_, err := c.Invoke(gone, "agent", m.ID, "detached", input)
+		invoked <- err
+	}()
+	<-held
+	disconnect()
+	if err = <-invoked; !errors.Is(err, coffersdk.ErrUnavailable) {
+		t.Fatal(err)
+	}
+	close(release)
+	var detached string
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if err := db.Pool().QueryRowContext(ctx, "SELECT state FROM operations WHERE request_id='detached'").Scan(&detached); err == nil && detached != "pending" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("detached invocation did not finish:", detached)
+		}
+	}
+	if detached != "success" {
+		t.Fatal(detached)
+	}
+	if count.Load() != 5 {
+		t.Fatal(count.Load())
+	}
 	var versions []coffersdk.Metadata
 	for range 2 {
 		candidate, err := c.Rotate(ctx, "alice", m.ID, coffersdk.Rotation{Secret: secret, Expected: 1})
@@ -349,10 +432,14 @@ func TestCredentialLifecycle(t *testing.T) {
 		t.Fatal("audit redaction or correlation failed")
 	}
 	req, _ := http.NewRequest("GET", web.URL+"/v1/credentials/"+m.ID, nil)
-	req.Header.Set("Authorization", "Bearer alice")
+	// The authentication scheme is case-insensitive (RFC 9110).
+	req.Header.Set("Authorization", "bearer alice")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatal(res.Status)
 	}
 	defer res.Body.Close()
 	b, _ = io.ReadAll(res.Body)
@@ -416,7 +503,7 @@ func TestCredentialLifecycle(t *testing.T) {
 	if len(steps) != 2 || !steps[string(wake.Pending)+"/claimed"] || !steps[string(wake.Pending)+"/unknown"] {
 		t.Fatal(steps)
 	}
-	if count.Load() != 3 {
+	if count.Load() != 5 {
 		t.Fatal(count.Load())
 	}
 }

@@ -96,6 +96,8 @@ func Rekey(ctx context.Context, args []string, o Options) (int, error) {
 	}
 	count, err := s.Rekey(ctx)
 	if err != nil {
+		// Rekey's errors carry no key or secret material.
+		slog.ErrorContext(ctx, "rekey interrupted", slog.Int("changed", count), slog.Any("error", err))
 		return count, errors.New("rekey interrupted; retain all keys and retry")
 	}
 	return count, nil

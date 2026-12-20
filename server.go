@@ -109,8 +109,8 @@ var requestKey = regexp.MustCompile("^[a-zA-Z0-9_-]{1,100}$")
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Cache-Control", "no-store")
 	r.Body = http.MaxBytesReader(w, r.Body, 32768)
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || token == "" {
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
 		return statusError{http.StatusUnauthorized, nil}
 	}
 	if id := r.PathValue("id"); id != "" {

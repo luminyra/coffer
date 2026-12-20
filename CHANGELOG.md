@@ -6,6 +6,30 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-20
+
+Released as `v0.11.0` with `sdk/v0.2.2`. The schema is unchanged.
+
+### Changed
+
+- **Breaking:** approving a request again no longer returns its ticket regardless of state. An unused, unexpired ticket of the grant's current version is returned without another `credential.approve` audit record; an expired ticket, or one issued for an older grant version, is replaced by a new one (audited), so the request key is usable again instead of answering 428 forever; a used ticket answers 409.
+- Once a claim commits, the GitHub call no longer uses the request's context: a client that disconnects mid-call no longer leaves the operation `unknown` for review. The GitHub client's 10-second timeout bounds the call.
+- The `Authorization` scheme `Bearer` is matched case-insensitively.
+
+### Fixed
+
+- Operation no longer refuses an invocation whose Ward decision has no grantor, matching Invoke.
+- Failed and unknown GitHub calls are logged with the repository and the status or transport error (never the secret), and an interrupted `coffer rekey` logs its cause before printing the fixed message.
+
+## [sdk 0.2.2] - 2026-12-20
+
+Released as `sdk/v0.2.2`.
+
+### Changed
+
+- A transport or decoding failure returns `ErrUnavailable` wrapping its cause, so `errors.Is(err, context.Canceled)` and `context.DeadlineExceeded` hold.
+- Every exported type, error and method has a doc comment. NewWithClient documents that an http origin is only for loopback or a connection something below the client encrypts.
+
 ## [0.10.0] - 2026-12-20
 
 Released as `v0.10.0`. `0001_init` changed in place back to the v0.8 schema: a database made by v0.9 is recreated, not upgraded (see Changed).
