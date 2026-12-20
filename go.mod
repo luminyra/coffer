@@ -22,9 +22,8 @@ require (
 	github.com/luminyra/veto v0.3.2
 	github.com/luminyra/wake v0.2.0
 	github.com/luminyra/ward v0.15.0
-	github.com/luminyra/writ v0.3.0
-	github.com/luminyra/writ/otelwrit v0.1.0
-	github.com/luminyra/writ/writsql v0.3.0
+	github.com/luminyra/writ v0.4.0
+	github.com/luminyra/writ/otelwrit v0.2.0
 )
 
 require (
@@ -41,7 +40,6 @@ require (
 	github.com/luminyra/coll v0.1.2 // indirect
 	github.com/luminyra/conc v0.5.0 // indirect
 	github.com/luminyra/dove v0.5.0 // indirect
-	github.com/luminyra/dove/outbox v0.4.2 // indirect
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/memo v0.9.1 // indirect
@@ -49,7 +47,6 @@ require (
 	github.com/luminyra/obs v0.1.3 // indirect
 	github.com/luminyra/resil v0.7.0 // indirect
 	github.com/luminyra/rx v0.3.0 // indirect
-	github.com/luminyra/tick v0.3.0 // indirect
 	github.com/luminyra/trans/rest v0.6.0 // indirect
 	github.com/luminyra/trans/rpc v0.7.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect

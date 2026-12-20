@@ -11,13 +11,16 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"uuid"
 
 	"github.com/luminyra/coffer/internal/domain"
 	coffersdk "github.com/luminyra/coffer/sdk"
+	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/wake"
 	"github.com/luminyra/ward/authz"
 	"github.com/luminyra/writ"
+	"github.com/luminyra/writ/otelwrit"
 )
 
 // TestCredentialCommands runs the credential commands without Ward: the
@@ -164,5 +167,50 @@ func TestCredentialCommands(t *testing.T) {
 	}
 	if err := db.Pool().QueryRowContext(ctx, "SELECT ciphertext FROM credential_versions WHERE credential=$1 AND version=3", m.ID).Scan(&row.ciphertext); err != nil || bytes.Contains([]byte(row.ciphertext), []byte(secret)) {
 		t.Fatal("the secret is stored in the clear", err)
+	}
+}
+
+// TestClaimResult checks that a refused claim returns the invocation as it
+// left it through the whole chain, otelwrit, Log, Validate and CommitTo,
+// so that the refusal is audited with its operation.
+func TestClaimResult(t *testing.T) {
+	ctx := t.Context()
+	db := database(t)
+	ward, err := authz.NewClientWith("https://ward.invalid", http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := safe.ParseKeyring(safe.GenerateKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(ctx, db, ward, keys, bytes.Repeat([]byte{3}, 32), otelwrit.Middleware(telemetry.New()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := authz.Actor{User: "alice", App: "app", Org: "org"}
+	m, err := s.cmd.register.Handle(ctx, registerCredential{Actor: alice, Key: "reg", Secret: "test-only-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := invocation{
+		d:     authz.Decision{ID: uuid.NewV7().String(), Effect: authz.NeedsApproval, Actor: authz.Actor{User: "agent", App: "app", Org: "org"}, Grantor: "alice"},
+		owner: tenant(alice), id: m.ID, key: "req",
+		input: coffersdk.Invocation{Grant: uuid.NewV7().String(), Repository: "123"},
+	}
+	out, err := s.cmd.claim.Handle(ctx, claimOperation{call})
+	if !errors.Is(err, coffersdk.ErrApproval) || out.secret != "" || out.call.op.ID == "" || out.call.op.Version != 1 || out.call.id != m.ID {
+		t.Fatal(out.call.op, err)
+	}
+	var n int
+	if err := db.Pool().QueryRowContext(ctx, "SELECT count(*) FROM operations").Scan(&n); err != nil || n != 0 {
+		t.Fatal("a refused claim was committed", n, err)
+	}
+	if _, err := s.cmd.disable.Handle(ctx, disableCredential{Actor: alice, ID: m.ID}); err != nil {
+		t.Fatal(err)
+	}
+	out, err = s.cmd.claim.Handle(ctx, claimOperation{call})
+	if statusOf(err) != http.StatusForbidden || out.call.op.ID != "" || out.call.key != "req" {
+		t.Fatal(out.call.op, err)
 	}
 }

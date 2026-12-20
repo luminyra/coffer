@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"time"
 	"uuid"
 
 	coffersdk "github.com/luminyra/coffer/sdk"
@@ -17,15 +16,28 @@ import (
 // claimOperation claims an invocation that Ward allowed: it records the
 // pending operation, consumes its approval when Ward asks for one, and
 // returns the active secret, opened. Repeating a claimed request returns no
-// secret, and the call's operation is the stored one. The handler fills in
-// the call's operation as it goes, so that a refused claim can be audited
-// after the transaction rolls back.
-type claimOperation struct{ call *invocation }
+// secret, and the call's operation is the stored one.
+type claimOperation struct{ call invocation }
+
+// claimed is the invocation as the claim left it, with its operation, and
+// the opened secret of a new claim. A refused claim returns it with its
+// error, so that it can be audited after the transaction rolls back.
+type claimed struct {
+	call   invocation
+	secret string
+}
 
 type claim struct{ s *Server }
 
-func (h claim) Handle(ctx context.Context, in claimOperation) (string, error) {
-	i, d, input := in.call, in.call.d, in.call.input
+func (h claim) Handle(ctx context.Context, in claimOperation) (claimed, error) {
+	out := claimed{call: in.call}
+	secret, err := h.claim(ctx, &out.call)
+	out.secret = secret
+	return out, err
+}
+
+func (h claim) claim(ctx context.Context, i *invocation) (string, error) {
+	d, input := i.d, i.input
 	tx := h.s.db.TxOf(ctx)
 	var ciphertext string
 	err := tx.QueryRowContext(ctx, `SELECT c.current_version,v.ciphertext FROM credentials c
@@ -97,6 +109,6 @@ type operationAudited struct {
 
 // raise records the invocation's step, as it stands, for the audit sink.
 func (i *invocation) raise(ctx context.Context, outcome wake.Outcome, reason string) {
-	writ.Raise(ctx, &operationAudited{Name: authz.Issues, Aggregate: i.id, At: time.Now(),
+	writ.Raise(ctx, &operationAudited{Name: authz.Issues, Aggregate: i.id,
 		call: *i, Outcome: outcome, Reason: reason})
 }

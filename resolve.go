@@ -2,7 +2,6 @@ package coffer
 
 import (
 	"context"
-	"time"
 	"uuid"
 
 	coffersdk "github.com/luminyra/coffer/sdk"
@@ -48,7 +47,7 @@ func (h resolve) Handle(ctx context.Context, in resolveOperation) (struct{}, err
 	if n, err := r.RowsAffected(); err != nil || n != 1 {
 		return struct{}{}, coffersdk.ErrConflict
 	}
-	writ.Raise(ctx, &operationReviewed{Name: "credential.review", Aggregate: in.ID, At: time.Now(),
+	writ.Raise(ctx, &operationReviewed{Name: "credential.review", Aggregate: in.ID,
 		Tenant: owner, By: in.Actor.User, Request: key, Operation: in.Operation, Finding: in.Finding, Evidence: in.Evidence})
 	return struct{}{}, nil
 }

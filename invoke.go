@@ -93,7 +93,8 @@ func (s *Server) invoke(ctx context.Context, token, id, key string, input coffer
 		}
 		return empty, coffersdk.ErrDenied
 	}
-	secret, err := s.cmd.claim.Handle(ctx, claimOperation{&i})
+	claim, err := s.cmd.claim.Handle(ctx, claimOperation{i})
+	i = claim.call
 	if err != nil {
 		if errors.Is(err, coffersdk.ErrApproval) || errors.Is(err, sql.ErrNoRows) {
 			if auditErr := s.logCall(ctx, &i, wake.Denied, "inactive_or_unapproved"); auditErr != nil {
@@ -102,6 +103,7 @@ func (s *Server) invoke(ctx context.Context, token, id, key string, input coffer
 		}
 		return empty, err
 	}
+	secret := claim.secret
 	if secret == "" {
 		return i.op, nil
 	}

@@ -2,7 +2,6 @@ package coffer
 
 import (
 	"context"
-	"time"
 
 	"github.com/luminyra/writ"
 )
@@ -27,7 +26,7 @@ func (h reseal) Handle(ctx context.Context, in resealVersion) (bool, error) {
 	if err != nil || n == 0 {
 		return false, err
 	}
-	writ.Raise(ctx, &versionResealed{Name: "credential.rekey", Aggregate: in.credential, At: time.Now(),
+	writ.Raise(ctx, &versionResealed{Name: "credential.rekey", Aggregate: in.credential,
 		Tenant: in.owner, Version: in.version})
 	return true, nil
 }

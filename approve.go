@@ -2,7 +2,6 @@ package coffer
 
 import (
 	"context"
-	"time"
 	"uuid"
 
 	coffersdk "github.com/luminyra/coffer/sdk"
@@ -34,7 +33,7 @@ func (h approve) Handle(ctx context.Context, in approveInvocation) (coffersdk.Ap
 	if err != nil {
 		return ticket, err
 	}
-	writ.Raise(ctx, &approvalIssued{Name: "credential.approve", Aggregate: in.ID, At: time.Now(),
+	writ.Raise(ctx, &approvalIssued{Name: "credential.approve", Aggregate: in.ID,
 		Tenant: owner, By: in.Actor.User, Request: in.Key})
 	return ticket, nil
 }

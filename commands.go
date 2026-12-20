@@ -10,7 +10,6 @@ import (
 	coffersdk "github.com/luminyra/coffer/sdk"
 	"github.com/luminyra/wake"
 	"github.com/luminyra/writ"
-	"github.com/luminyra/writ/writsql"
 )
 
 // Coffer's writes are writ commands, each in a file of its own: an input,
@@ -20,7 +19,7 @@ import (
 //	layers...                                  // the caller's, such as otelwrit's middleware
 //	writ.Log(logger, writ.RefusedWhen(refused)) // refusals at info, failures at error
 //	writ.Validate()                            // the input's Validate
-//	writsql.CommitTo(db, s.auditSink)          // one transaction, with its audit events
+//	writ.CommitTo(db, s.auditSink)             // one transaction, with its audit events
 //
 // A handler changes state in the transaction of its context and records
 // what it did as events: the credential aggregate records its own, and the
@@ -42,7 +41,7 @@ type commands struct {
 	activate writ.Command[activateCredential, coffersdk.Metadata]
 	disable  writ.Command[disableCredential, coffersdk.Metadata]
 	approve  writ.Command[approveInvocation, coffersdk.Approval]
-	claim    writ.Command[claimOperation, string]
+	claim    writ.Command[claimOperation, claimed]
 	finish   writ.Command[finishOperation, struct{}]
 	resolve  writ.Command[resolveOperation, struct{}]
 	reseal   writ.Command[resealVersion, bool]
@@ -52,7 +51,7 @@ func (s *Server) buildCommands(layers []writ.Layer) {
 	chain := append(slices.Clone(layers),
 		writ.Log(slog.Default(), writ.RefusedWhen(refused)),
 		writ.Validate(),
-		writsql.CommitTo(s.db, s.auditSink),
+		writ.CommitTo(s.db, s.auditSink),
 	)
 	s.cmd = commands{
 		register: writ.NewCommand("credentials.Register", register{s}, chain...),
