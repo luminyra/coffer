@@ -1,10 +1,6 @@
 package coffer
 
-import (
-	"context"
-
-	"github.com/luminyra/wake"
-)
+import "context"
 
 // Rekey authenticates every stored version with the configured keyring.
 // A retry after a crash can start from the beginning. While rotating, all
@@ -49,23 +45,7 @@ func (s *Server) Rekey(ctx context.Context) (int, error) {
 			if !stale {
 				continue
 			}
-			var updated bool
-			err = s.db.Tx(ctx, func(ctx context.Context) error {
-				res, err := s.db.TxOf(ctx).ExecContext(ctx, "UPDATE credential_versions SET ciphertext=$1 WHERE credential=$2 AND version=$3 AND ciphertext=$4", sealed, last, version, r.ciphertext)
-				if err != nil {
-					return err
-				}
-				n, err := res.RowsAffected()
-				if err != nil {
-					return err
-				}
-				if n == 0 {
-					return nil
-				}
-				_, err = s.audit.Record(ctx, wake.Event{Actor: wake.SystemActor("rekey"), Stream: r.owner, Action: "credential.rekey", Resource: wake.Resource{Type: "credential", ID: last}, Outcome: wake.Success, Attrs: map[string]any{"version": version}})
-				updated = err == nil
-				return err
-			})
+			updated, err := s.cmd.reseal.Handle(ctx, resealVersion{credential: last, owner: r.owner, version: version, stored: r.ciphertext, sealed: sealed})
 			if err != nil {
 				return changed, err
 			}

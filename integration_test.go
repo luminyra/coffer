@@ -402,10 +402,19 @@ func TestCredentialLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	steps := map[string]bool{}
 	for _, event := range page.Events {
 		if event.Reason == "ward_unavailable" || event.RequestID == "offline" {
 			t.Fatal("outage written to the tenant's audit stream", event)
 		}
+		if event.Action == authz.Issues && event.RequestID == "lost" {
+			steps[string(event.Outcome)+"/"+event.Reason] = true
+		}
+	}
+	// The claim and the finish of an invocation are audited in their own
+	// transactions; repeating a claimed request audits nothing.
+	if len(steps) != 2 || !steps[string(wake.Pending)+"/claimed"] || !steps[string(wake.Pending)+"/unknown"] {
+		t.Fatal(steps)
 	}
 	if count.Load() != 3 {
 		t.Fatal(count.Load())

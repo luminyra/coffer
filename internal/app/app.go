@@ -26,6 +26,8 @@ import (
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
 	"github.com/luminyra/ward/authz"
+	"github.com/luminyra/writ"
+	"github.com/luminyra/writ/otelwrit"
 )
 
 // Options are the parts of Run that a test or a main function chooses.
@@ -117,8 +119,9 @@ func open(cfg Config, hook cask.Hook) (*cask.DB, error) {
 }
 
 // newServer creates or updates the schema and returns the credential
-// server, which asks ward. Validate has checked the keys.
-func newServer(ctx context.Context, cfg Config, db *cask.DB, ward *authz.Client) (*coffer.Server, error) {
+// server, which asks ward and wraps its commands in layers. Validate has
+// checked the keys.
+func newServer(ctx context.Context, cfg Config, db *cask.DB, ward *authz.Client, layers ...writ.Layer) (*coffer.Server, error) {
 	keys, err := safe.ParseKeyring(cfg.Keys)
 	if err != nil {
 		return nil, srv.UsageError(errors.New("keys: invalid keyring"))
@@ -127,7 +130,7 @@ func newServer(ctx context.Context, cfg Config, db *cask.DB, ward *authz.Client)
 	if err != nil {
 		return nil, srv.UsageError(errors.New("digest_key: invalid key"))
 	}
-	s, err := coffer.New(ctx, db, ward, keys, digest)
+	s, err := coffer.New(ctx, db, ward, keys, digest, layers...)
 	if err != nil {
 		return nil, redact("cannot initialize the Coffer schema or keys", err, cfg.Database)
 	}
@@ -243,7 +246,8 @@ func newService(c *ioc.Container) (*Service, error) {
 		lifecycle.Add(srv.Worker("identity", m.identity.Run))
 	}
 	lifecycle.Add(srv.Hook("schema", func(ctx context.Context) error {
-		s, err := newServer(ctx, cfg, db, ward)
+		// Each command gets a span and writ.call.duration.
+		s, err := newServer(ctx, cfg, db, ward, otelwrit.Middleware(ins))
 		if err != nil {
 			return err
 		}

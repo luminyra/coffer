@@ -5,10 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"uuid"
 
 	coffersdk "github.com/luminyra/coffer/sdk"
-	"github.com/luminyra/wake"
 	"github.com/luminyra/ward/authz"
 )
 
@@ -61,33 +59,4 @@ func (s *Server) unresolved(ctx context.Context, owner, id string) ([]coffersdk.
 		out = append(out, item)
 	}
 	return out, rows.Err()
-}
-
-// Resolve records dispatch evidence only. Seeing a provider request does
-// not establish business success or allow inventing missing response data.
-func (s *Server) resolve(ctx context.Context, a authz.Actor, id string, in coffersdk.Review) error {
-	u, err := uuid.Parse(in.Operation)
-	if err != nil || u.String() != in.Operation || !requestKey.MatchString(in.Evidence) || (in.Finding != "observed" && in.Finding != "absent") {
-		return coffersdk.ErrInvalid
-	}
-	return s.db.Tx(ctx, func(ctx context.Context) error {
-		tx := s.db.TxOf(ctx)
-		var state, key string
-		err := tx.QueryRowContext(ctx, "SELECT "+effectiveState+",request_id FROM operations WHERE tenant=$1 AND credential=$2 AND id=$3 FOR UPDATE", tenant(a), id, in.Operation).Scan(&state, &key)
-		if err != nil {
-			return err
-		}
-		if state != "unknown" {
-			return coffersdk.ErrConflict
-		}
-		r, err := tx.ExecContext(ctx, `INSERT INTO operation_reviews(operation_id,reviewer,finding,evidence_ref) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, in.Operation, a.User, in.Finding, in.Evidence)
-		if err != nil {
-			return err
-		}
-		if n, err := r.RowsAffected(); err != nil || n != 1 {
-			return coffersdk.ErrConflict
-		}
-		_, err = s.audit.Record(ctx, wake.Event{Stream: tenant(a), Actor: wake.UserActor(a.User), Action: "credential.review", Resource: wake.Resource{Type: "credential", ID: id}, Outcome: wake.Success, RequestID: key, TraceID: in.Operation, Reason: in.Finding, Attrs: map[string]any{"evidence_ref": in.Evidence}})
-		return err
-	})
 }
