@@ -6,7 +6,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-`0001_init` changes in place: a database made by v0.8 is recreated, not upgraded (see Changed).
+## [0.9.0] - 2026-12-20
+
+Released as `v0.9.0`. `0001_init` changed in place: a database made by v0.8 is recreated, not upgraded (see Changed).
 
 ### Changed
 
