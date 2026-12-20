@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [sdk 0.2.3] - 2026-12-21
+
+Released as `sdk/v0.2.3`.
+
+### Changed
+
+- Requires the latest Luminyra releases, including wake v0.2.2: the `Bearer` redaction pattern only replaces text after `Basic` when it is the base64 of `user:password`, so ordinary prose such as "basic understanding" is no longer redacted.
+
 ## [0.11.0] - 2026-12-20
 
 Released as `v0.11.0` with `sdk/v0.2.2`. The schema is unchanged.
