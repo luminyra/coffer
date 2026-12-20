@@ -6,6 +6,25 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-21
+
+Released as `v0.11.1`. The schema is unchanged.
+
+### Changed
+
+- A caller over its Ward request budget (`authz.ErrRateLimited`) is answered with 429 instead of 503; the SDK still reports it as `ErrUnavailable`.
+- Requires the latest Luminyra releases and coffer/sdk v0.2.3.
+
+### Fixed
+
+- ward v0.19.0 `authz` client: returns `ErrRateLimited` for Ward's 429 and drains response bodies so connections are reused.
+- seal v0.9.1: `workload` accepts the `Bearer` scheme in any case, and a JWKS with a duplicate `kid` ignores only that key instead of failing.
+- cask v0.7.0: batch inserts no longer roll back when the database returns a key spelled differently from the one written.
+- wake v0.2.2: a forged audit cursor returns `ErrBadCursor` instead of a 500, and `Basic` redaction no longer replaces ordinary text.
+- conc v0.5.1: a task panicking with an uncomparable value no longer crashes a `JoinErrors` group.
+- codec v0.6.0: TOML decoding of the configuration file is bounded by an allocation budget.
+- srv v0.8.2, ioc v0.4.0 and conf v0.5.1: a component starts only once, and late close errors are reported.
+
 ## [sdk 0.2.3] - 2026-12-21
 
 Released as `sdk/v0.2.3`.

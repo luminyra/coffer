@@ -2,9 +2,12 @@ package coffer
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/luminyra/seal/safe"
+	"github.com/luminyra/ward/authz"
 )
 
 func TestCredentialBinding(t *testing.T) {
@@ -28,5 +31,14 @@ func TestCredentialBinding(t *testing.T) {
 		if validSecret(invalid) {
 			t.Fatal("accepted invalid credential")
 		}
+	}
+}
+
+func TestStatusOfRateLimited(t *testing.T) {
+	if got := statusOf(fmt.Errorf("check: %w", authz.ErrRateLimited)); got != http.StatusTooManyRequests {
+		t.Fatalf("statusOf(ErrRateLimited) = %d, want 429", got)
+	}
+	if got := statusOf(authz.ErrUnavailable); got != http.StatusServiceUnavailable {
+		t.Fatalf("statusOf(ErrUnavailable) = %d, want 503", got)
 	}
 }

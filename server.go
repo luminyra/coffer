@@ -139,6 +139,8 @@ func statusOf(err error) int {
 		return http.StatusPreconditionRequired
 	case errors.Is(err, coffersdk.ErrConflict), errors.Is(err, writ.ErrConflict):
 		return http.StatusConflict
+	case errors.Is(err, authz.ErrRateLimited):
+		return http.StatusTooManyRequests
 	default:
 		return http.StatusServiceUnavailable
 	}
