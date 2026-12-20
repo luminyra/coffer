@@ -6,6 +6,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-20
+
+Released as `v0.9.1`. The schema is unchanged.
+
+### Changed
+
+- Requires writ v0.4.0 and writ/otelwrit v0.2.0. Commands commit through `writ.CommitTo` of the root module, so writ/writsql and its dove/outbox requirement are gone.
+- A refused invocation claim returns the invocation, with its operation, alongside its error, and coffer audits the refusal from that result instead of from a value the claim filled in. The audit records are the same.
+
 ## [0.9.0] - 2026-12-20
 
 Released as `v0.9.0`. `0001_init` changed in place: a database made by v0.8 is recreated, not upgraded (see Changed).
