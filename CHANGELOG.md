@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-20
+
+Released as `v0.10.0`. `0001_init` changed in place back to the v0.8 schema: a database made by v0.9 is recreated, not upgraded (see Changed).
+
+### Changed
+
+- **Breaking:** `credentials` drops `revision`, which v0.9.0 added. The lock a change takes on its credential already applies concurrent changes one after the other, so the revision check never refused anything. A database made by v0.8 works again as is; one made by v0.9 fails cask's checksum check: dump its data, create a fresh database with this version, and restore the data into it without the `revision` column, keeping the keyring. The API, audit records and the responses to concurrent changes are unchanged.
+
 ## [0.9.1] - 2026-12-20
 
 Released as `v0.9.1`. The schema is unchanged.

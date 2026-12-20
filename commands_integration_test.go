@@ -88,25 +88,11 @@ func TestCredentialCommands(t *testing.T) {
 		t.Fatal(candidates)
 	}
 
-	// A credential saved at a revision that is no longer current conflicts.
-	var stale *domain.Credential
-	if err := db.Tx(ctx, func(ctx context.Context) error {
-		stale, err = s.credentials.load(ctx, m.ID, tenant(alice))
-		return err
-	}); err != nil || stale.Version() != 3 || stale.Latest != 3 {
-		t.Fatal(stale, err)
-	}
+	// Once version 3 is active, an activation that still expects 1 is stale.
 	if active, err := s.cmd.activate.Handle(ctx, activateCredential{Actor: alice, ID: m.ID, Activation: coffersdk.Activation{Expected: 1, Candidate: 3}}); err != nil || active.Version != 3 {
 		t.Fatal(active, err)
 	}
 	if _, err := s.cmd.activate.Handle(ctx, activateCredential{Actor: alice, ID: m.ID, Activation: coffersdk.Activation{Expected: 1, Candidate: 2}}); !errors.Is(err, domain.ErrStale) {
-		t.Fatal(err)
-	}
-	err = db.Tx(ctx, func(ctx context.Context) error {
-		stale.Disable("alice")
-		return s.credentials.save(ctx, stale)
-	})
-	if !errors.Is(err, writ.ErrConflict) || statusOf(err) != http.StatusConflict {
 		t.Fatal(err)
 	}
 
@@ -158,14 +144,8 @@ func TestCredentialCommands(t *testing.T) {
 		t.Fatal(calls)
 	}
 
-	var row struct {
-		revision   int64
-		ciphertext string
-	}
-	if err := db.Pool().QueryRowContext(ctx, "SELECT revision FROM credentials WHERE id=$1", m.ID).Scan(&row.revision); err != nil || row.revision != 5 {
-		t.Fatal(row.revision, err)
-	}
-	if err := db.Pool().QueryRowContext(ctx, "SELECT ciphertext FROM credential_versions WHERE credential=$1 AND version=3", m.ID).Scan(&row.ciphertext); err != nil || bytes.Contains([]byte(row.ciphertext), []byte(secret)) {
+	var ciphertext string
+	if err := db.Pool().QueryRowContext(ctx, "SELECT ciphertext FROM credential_versions WHERE credential=$1 AND version=3", m.ID).Scan(&ciphertext); err != nil || bytes.Contains([]byte(ciphertext), []byte(secret)) {
 		t.Fatal("the secret is stored in the clear", err)
 	}
 }

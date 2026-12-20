@@ -6,7 +6,6 @@ CREATE TABLE credentials (
     fingerprint bytea NOT NULL,
     current_version bigint NOT NULL DEFAULT 1,
     disabled_at timestamptz,
-    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     UNIQUE (tenant, creator, registration_id)
 );
 CREATE TABLE credential_versions (

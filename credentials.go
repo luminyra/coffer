@@ -20,8 +20,8 @@ type credentials struct {
 // create inserts a new credential and reports whether it did: false when
 // its tenant, creator and registration were registered before.
 func (r credentials) create(ctx context.Context, c *domain.Credential) (bool, error) {
-	result, err := r.db.TxOf(ctx).ExecContext(ctx, `INSERT INTO credentials(id,tenant,creator,registration_id,fingerprint,current_version,revision)
-  VALUES ($1,$2,$3,$4,$5,$6,1) ON CONFLICT (tenant,creator,registration_id) DO NOTHING`,
+	result, err := r.db.TxOf(ctx).ExecContext(ctx, `INSERT INTO credentials(id,tenant,creator,registration_id,fingerprint,current_version)
+  VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (tenant,creator,registration_id) DO NOTHING`,
 		c.ID(), c.Tenant, c.Creator, c.Registration, c.Fingerprint, c.Current)
 	if err != nil {
 		return false, err
@@ -49,36 +49,28 @@ func (r credentials) load(ctx context.Context, id, tenant string) (*domain.Crede
   WHERE id=$1 AND tenant=$2 FOR UPDATE OF c`, id, tenant))
 }
 
-const selectCredential = `SELECT id::text,revision,tenant,creator,registration_id,fingerprint,current_version,
+const selectCredential = `SELECT id::text,tenant,creator,registration_id,fingerprint,current_version,
   (SELECT max(version) FROM credential_versions WHERE credential=c.id),disabled_at IS NOT NULL
   FROM credentials c`
 
 func (r credentials) scan(row interface{ Scan(...any) error }) (*domain.Credential, error) {
 	var c domain.Credential
 	var id string
-	var revision int64
-	if err := row.Scan(&id, &revision, &c.Tenant, &c.Creator, &c.Registration, &c.Fingerprint, &c.Current, &c.Latest, &c.Disabled); err != nil {
+	if err := row.Scan(&id, &c.Tenant, &c.Creator, &c.Registration, &c.Fingerprint, &c.Current, &c.Latest, &c.Disabled); err != nil {
 		return nil, err
 	}
-	c.Root = writ.LoadRoot(id, revision)
+	c.Root = writ.LoadRoot(id, 0)
 	return &c, nil
 }
 
-// save writes a changed credential, only at the revision it was loaded at:
-// a credential changed since is writ.ErrConflict.
+// save writes a changed credential that load locked, so no other change
+// came in between.
 func (r credentials) save(ctx context.Context, c *domain.Credential) error {
-	result, err := r.db.TxOf(ctx).ExecContext(ctx, `UPDATE credentials SET current_version=$2,
-  disabled_at=CASE WHEN $3::boolean THEN COALESCE(disabled_at,now()) END, revision=$4
-  WHERE id=$1 AND revision=$5`, c.ID(), c.Current, c.Disabled, c.Next(), c.Version())
+	_, err := r.db.TxOf(ctx).ExecContext(ctx, `UPDATE credentials SET current_version=$2,
+  disabled_at=CASE WHEN $3::boolean THEN COALESCE(disabled_at,now()) END
+  WHERE id=$1`, c.ID(), c.Current, c.Disabled)
 	if err != nil {
 		return err
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return writ.Conflict("credential", c.ID(), c.Version())
 	}
 	writ.Track(ctx, c)
 	return nil

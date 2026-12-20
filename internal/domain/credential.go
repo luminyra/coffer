@@ -23,9 +23,10 @@ var (
 	ErrCandidate = fmt.Errorf("the candidate is not a newer staged version: %w", coffersdk.ErrConflict)
 )
 
-// Credential is a registered credential of a tenant. Its Root's version
-// counts the changes saved to it, for optimistic concurrency; Current and
-// Latest are the versions of the secret itself.
+// Credential is a registered credential of a tenant. Its Root carries its
+// ID and the events its changes record; the store locks the credential
+// for a change, so it keeps no revision. Current and Latest are the
+// versions of the secret itself.
 type Credential struct {
 	writ.Root
 	Tenant string

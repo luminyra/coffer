@@ -6,7 +6,6 @@ import (
 
 	"github.com/luminyra/coffer/internal/domain"
 	coffersdk "github.com/luminyra/coffer/sdk"
-	"github.com/luminyra/writ"
 	"github.com/luminyra/writ/writtest"
 )
 
@@ -58,35 +57,5 @@ func TestCredentialEvents(t *testing.T) {
 	registered, ok := writtest.Find[*domain.Registered](events)
 	if !ok || registered.Request != "reg" || registered.By != "alice" || registered.Current != 1 {
 		t.Fatal(registered)
-	}
-}
-
-func TestCredentialVersionConflict(t *testing.T) {
-	ctx := t.Context()
-	repo := writtest.NewRepo[domain.Credential]("credential")
-	if err := repo.Save(ctx, domain.Register("c-1", "t", "alice", "reg", nil)); err != nil {
-		t.Fatal(err)
-	}
-	first, err := repo.Load(ctx, "c-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := repo.Load(ctx, "c-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := first.Stage("alice", 1); err != nil {
-		t.Fatal(err)
-	}
-	if err := repo.Save(ctx, first); err != nil || first.Version() != 2 {
-		t.Fatal(first.Version(), err)
-	}
-	second.Disable("bob")
-	if err := repo.Save(ctx, second); !errors.Is(err, writ.ErrConflict) {
-		t.Fatal(err)
-	}
-	stored, _ := repo.Load(ctx, "c-1")
-	if stored.Disabled || stored.Latest != 2 {
-		t.Fatal(stored)
 	}
 }
