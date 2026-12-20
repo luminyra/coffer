@@ -43,6 +43,12 @@ Provision keys separately from the database. Start with `go run ./cmd/coffer`. U
 3. Rotate stages a version. Activate authenticates the ciphertext and atomically changes the active version if the expected version still matches. Verify upstream acceptance separately. Disable stops local use. Revoke the grant in Ward to end the delegation. Revoking the external GitHub credential is a separate provider action.
 4. Audit lists the most recent Wake records. Use the HTTP audit endpoint's cursor parameter with the returned next cursor for older records.
 
+## How changes are applied
+
+Every write is a command: register, rotate, activate, disable, approve, an invocation's claim and its finish, a review and each rekeyed version. A command runs in one transaction with the Wake events that audit it, so a change and its audit commit or roll back together, and an audit event that cannot be written fails the change with 503. Concurrent changes to one credential lock it and apply one after the other; each saved change also moves the credential's revision, and a change saved at a revision that is no longer current conflicts with 409 instead of overwriting the other. Disabling a disabled credential changes and audits nothing. Refused invocations are audited outside any transaction: one that Ward refuses, and one whose claim fails for a missing approval or an inactive credential.
+
+Each command is logged and traced by name, with its duration and error, never its input or result, which may carry a secret: a command span and the `writ.call.duration` histogram, labeled `writ.operation` such as `credentials.Rotate`. Refusals, answered with a 4xx status, are logged at info level and failures at error level.
+
 ## Key rotation, backup and rollback
 
 Back up the database and both sets of keys separately. First make the new encryption key readable by every replica, then put it first everywhere. Run `go run ./cmd/coffer rekey` until it reports zero changed versions. Each update authenticates the old ciphertext, checks that it has not changed and commits alongside its audit event. A failed batch can restart from the beginning. Keep older keys for backups still encrypted under them. Restore to an isolated database and verify all versions before serving traffic. To roll back, disable new calls, inspect pending operations and retain the database, grant revocations and keyring.

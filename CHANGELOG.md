@@ -6,6 +6,17 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+`0001_init` changes in place: a database made by v0.8 is recreated, not upgraded (see Changed).
+
+### Changed
+
+- **Breaking:** `0001_init` changes in place: `credentials` gains `revision`, the count of changes saved to a credential. A database made by v0.8 fails cask's checksum check: dump its data, create a fresh database with this version, and restore the data into it, keeping the keyring.
+- Every write is a command of [writ](https://github.com/luminyra/writ) v0.3.0, in a file of its own: register, rotate, activate, disable, approve, an invocation's claim and finish, resolve, and each rekeyed version. Each runs in `writsql.CommitTo`'s transaction with an audit sink that writes the Wake event of each change in it, as before, with the same actions, actors, request IDs and attributes.
+- The credential is an aggregate with its rules (disabled, expected version, staged candidate) inside it. Changes still lock the credential, and a save also checks the revision it loaded: a change saved over a newer one answers 409 instead of overwriting it.
+- Each command is logged by name, with its duration and error (refusals at info level), and, in the server, traced with a span and `writ.call.duration` (otelwrit). Inputs, which may carry a secret, are never logged or traced.
+- `coffer.New` takes optional `writ.Layer`s that wrap every command.
+- Requires writ v0.3.0, writ/writsql v0.3.0 and writ/otelwrit v0.1.0.
+
 ## [sdk 0.2.1] - 2026-12-19
 
 Released as `sdk/v0.2.1`.
