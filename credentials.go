@@ -41,12 +41,23 @@ func (r credentials) registered(ctx context.Context, tenant, creator, registrati
   WHERE tenant=$1 AND creator=$2 AND registration_id=$3`, tenant, creator, registration))
 }
 
-// load locks and loads a credential of tenant. A credential of another
-// tenant is sql.ErrNoRows, like a missing one. The lock makes concurrent
-// changes, and invocation claims, apply one after the other.
+// lock locks a credential of tenant until the transaction ends, so that
+// concurrent changes and invocation claims apply one after the other. A
+// credential of another tenant is sql.ErrNoRows, like a missing one.
+//
+// Read the credential in a later statement: one that waits for the lock
+// still sees the other tables as they were before it waited.
+func (r credentials) lock(ctx context.Context, id, tenant string) error {
+	var locked bool
+	return r.db.TxOf(ctx).QueryRowContext(ctx, "SELECT true FROM credentials WHERE id=$1 AND tenant=$2 FOR UPDATE", id, tenant).Scan(&locked)
+}
+
+// load locks and loads a credential of tenant.
 func (r credentials) load(ctx context.Context, id, tenant string) (*domain.Credential, error) {
-	return r.scan(r.db.TxOf(ctx).QueryRowContext(ctx, selectCredential+`
-  WHERE id=$1 AND tenant=$2 FOR UPDATE OF c`, id, tenant))
+	if err := r.lock(ctx, id, tenant); err != nil {
+		return nil, err
+	}
+	return r.scan(r.db.TxOf(ctx).QueryRowContext(ctx, selectCredential+" WHERE id=$1", id))
 }
 
 const selectCredential = `SELECT id::text,tenant,creator,registration_id,fingerprint,current_version,

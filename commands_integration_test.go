@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/luminyra/cask/casktest"
@@ -193,5 +194,92 @@ func TestClaimResult(t *testing.T) {
 	out, err = s.cmd.claim.Handle(ctx, claimOperation{call})
 	if statusOf(err) != http.StatusForbidden || out.call.op.ID != "" || out.call.key != "req" {
 		t.Fatal(out.call.op, err)
+	}
+}
+
+// TestWaitForCredential checks that a rotation and a claim that waited for
+// another change of the credential apply to what that change left.
+func TestWaitForCredential(t *testing.T) {
+	ctx := t.Context()
+	db := casktest.Open(t, "COFFER_TEST_DATABASE_URL", nil)
+	ward, err := authz.NewClientWith("https://ward.invalid", http.DefaultClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := safe.ParseKeyring(safe.GenerateKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(ctx, db, ward, keys, bytes.Repeat([]byte{3}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := authz.Actor{User: "alice", App: "app", Org: "org"}
+	const rotated = "rotated-secret"
+	for name, run := range map[string]func(id string) error{
+		"rotate": func(id string) error {
+			m, err := s.cmd.rotate.Handle(ctx, rotateCredential{Actor: alice, ID: id, Rotation: coffersdk.Rotation{Expected: 2, Secret: "test-only-secret"}})
+			if err == nil && m.Candidate != 3 {
+				err = fmt.Errorf("staged version %d, want 3", m.Candidate)
+			}
+			return err
+		},
+		"claim": func(id string) error {
+			out, err := s.cmd.claim.Handle(ctx, claimOperation{invocation{
+				d:     authz.Decision{ID: uuid.NewV7().String(), Effect: authz.Allow, Actor: authz.Actor{User: "agent", App: "app", Org: "org"}, Grantor: "alice"},
+				owner: tenant(alice), id: id, key: "req",
+				input: coffersdk.Invocation{Grant: uuid.NewV7().String(), Repository: "123"},
+			}})
+			if err == nil && (out.call.op.Version != 2 || out.secret != rotated) {
+				err = fmt.Errorf("claimed version %d with another secret than its own", out.call.op.Version)
+			}
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, err := s.cmd.register.Handle(ctx, registerCredential{Actor: alice, Key: name, Secret: "test-only-secret"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			// Rotate to version 2 and activate it in one transaction, which
+			// commits once the command waits for it.
+			err = db.Tx(ctx, func(ctx context.Context) error {
+				c, err := s.credentials.load(ctx, m.ID, tenant(alice))
+				if err != nil {
+					return err
+				}
+				if err := s.credentials.seal(ctx, c, 2, rotated); err != nil {
+					return err
+				}
+				if _, err := db.TxOf(ctx).ExecContext(ctx, "UPDATE credentials SET current_version=2 WHERE id=$1", m.ID); err != nil {
+					return err
+				}
+				var self int
+				if err := db.TxOf(ctx).QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&self); err != nil {
+					return err
+				}
+				go func() { done <- run(m.ID) }()
+				for waiting := false; !waiting; {
+					select {
+					case err := <-done:
+						return fmt.Errorf("the command did not wait: %w", err)
+					case <-ctx.Done():
+						return ctx.Err()
+					case <-time.After(5 * time.Millisecond):
+					}
+					if err := db.Pool().QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))", self).Scan(&waiting); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

@@ -39,10 +39,13 @@ func (h claim) Handle(ctx context.Context, in claimOperation) (claimed, error) {
 func (h claim) claim(ctx context.Context, i *invocation) (string, error) {
 	d, input := i.d, i.input
 	tx := h.s.db.TxOf(ctx)
+	if err := h.s.credentials.lock(ctx, i.id, i.owner); err != nil {
+		return "", err
+	}
 	var ciphertext string
 	err := tx.QueryRowContext(ctx, `SELECT c.current_version,v.ciphertext FROM credentials c
     JOIN credential_versions v ON c.id=v.credential AND c.current_version=v.version
-    WHERE c.id=$1 AND c.tenant=$2 AND c.disabled_at IS NULL FOR UPDATE OF c`, i.id, i.owner).Scan(&i.op.Version, &ciphertext)
+    WHERE c.id=$1 AND c.disabled_at IS NULL`, i.id).Scan(&i.op.Version, &ciphertext)
 	if err != nil {
 		return "", err
 	}
