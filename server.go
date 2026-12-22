@@ -170,7 +170,6 @@ func (e statusError) Problem() *trans.Problem {
 		http.StatusForbidden:            trans.PermissionDenied,
 		http.StatusConflict:             trans.Aborted,
 		http.StatusPreconditionRequired: trans.FailedPrecondition,
-		http.StatusTooManyRequests:      trans.ResourceExhausted,
 	}[e.status]
 	if code == trans.OK {
 		code = trans.Unavailable

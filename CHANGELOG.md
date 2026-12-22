@@ -13,7 +13,6 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - A rotation that waited for another one of the same credential no longer fails with 503, and an invocation that waited for an activation no longer fails with 403. Both read the credential's versions as they were before the wait.
-- The 429 answered to a caller over its Ward request budget carries the code `RESOURCE_EXHAUSTED`. It said `UNAVAILABLE`, the code of a 503.
 
 ## [0.11.2] - 2026-12-22
 
