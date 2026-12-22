@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `github.com/luminyra/ward/authz` is a module of its own, and coffer no longer requires all of ward. Release ward/authz and cask/casktest first, then `go get` both and run `go mod tidy`: until the `go.mod` file requires them, coffer builds only with the workspace's `go.work`.
+
 ### Fixed
 
 - A rotation that waited for another one of the same credential no longer fails with 503, and an invocation that waited for an activation no longer fails with 403. Both read the credential's versions as they were before the wait.
