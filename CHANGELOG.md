@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The 429 answered to a caller over its Ward request budget carries the code `RESOURCE_EXHAUSTED`. It said `UNAVAILABLE`, the code of a 503.
+
 ## [0.11.2] - 2026-12-22
 
 Released as `v0.11.2`.

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/luminyra/seal/safe"
+	"github.com/luminyra/trans"
 	"github.com/luminyra/ward/authz"
 )
 
@@ -37,6 +38,10 @@ func TestCredentialBinding(t *testing.T) {
 func TestStatusOfRateLimited(t *testing.T) {
 	if got := statusOf(fmt.Errorf("check: %w", authz.ErrRateLimited)); got != http.StatusTooManyRequests {
 		t.Fatalf("statusOf(ErrRateLimited) = %d, want 429", got)
+	}
+	limited := statusError{http.StatusTooManyRequests, authz.ErrRateLimited}
+	if got := trans.Public(limited).Code; got != trans.ResourceExhausted {
+		t.Fatalf("a 429 answers with code %v, want RESOURCE_EXHAUSTED", got)
 	}
 	if got := statusOf(authz.ErrUnavailable); got != http.StatusServiceUnavailable {
 		t.Fatalf("statusOf(ErrUnavailable) = %d, want 503", got)
