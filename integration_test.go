@@ -13,49 +13,17 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/luminyra/cask"
+	"github.com/luminyra/cask/casktest"
 	coffersdk "github.com/luminyra/coffer/sdk"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/wake"
 	"github.com/luminyra/ward/authz"
 )
-
-func database(t *testing.T) *cask.DB {
-	t.Helper()
-	dsn, err := url.Parse(os.Getenv("COFFER_TEST_DATABASE_URL"))
-	if err != nil || dsn.Host == "" {
-		t.Fatal("run sh integration.sh")
-	}
-	open := func() *cask.DB {
-		db, err := cask.Open("pgx", cask.PoolConfig{URL: dsn.String()}, cask.Config{Dialect: cask.Postgres})
-		if err != nil {
-			t.Fatal("test database unavailable")
-		}
-		t.Cleanup(func() { db.Close() })
-		return db
-	}
-	admin := open()
-	schema := "test_" + strings.ReplaceAll(uuid.NewV7().String(), "-", "")
-	if _, err := admin.Pool().ExecContext(t.Context(), "CREATE SCHEMA "+schema); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := admin.Pool().ExecContext(context.Background(), "DROP SCHEMA "+schema+" CASCADE"); err != nil {
-			t.Error(err)
-		}
-	})
-	q := dsn.Query()
-	q.Set("search_path", schema)
-	dsn.RawQuery = q.Encode()
-	return open()
-}
 
 type transport func(*http.Request) (*http.Response, error)
 
@@ -63,10 +31,8 @@ func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f
 
 func TestCredentialLifecycle(t *testing.T) {
 	ctx := t.Context()
-	iam, db := database(t), database(t)
-	if err := iam.Migrate(ctx, os.DirFS(os.Getenv("WARD_MIGRATIONS"))); err != nil {
-		t.Fatal(err)
-	}
+	iam := casktest.Open(t, "COFFER_TEST_DATABASE_URL", os.DirFS(os.Getenv("WARD_MIGRATIONS")))
+	db := casktest.Open(t, "COFFER_TEST_DATABASE_URL", nil)
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := iam.Pool().ExecContext(ctx, query, args...); err != nil {

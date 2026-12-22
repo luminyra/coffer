@@ -13,6 +13,7 @@ import (
 	"testing"
 	"uuid"
 
+	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/coffer/internal/domain"
 	coffersdk "github.com/luminyra/coffer/sdk"
 	"github.com/luminyra/obs/telemetry"
@@ -28,7 +29,7 @@ import (
 // each change's transaction.
 func TestCredentialCommands(t *testing.T) {
 	ctx := t.Context()
-	db := database(t)
+	db := casktest.Open(t, "COFFER_TEST_DATABASE_URL", nil)
 	ward, err := authz.NewClientWith("https://ward.invalid", http.DefaultClient)
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +156,7 @@ func TestCredentialCommands(t *testing.T) {
 // so that the refusal is audited with its operation.
 func TestClaimResult(t *testing.T) {
 	ctx := t.Context()
-	db := database(t)
+	db := casktest.Open(t, "COFFER_TEST_DATABASE_URL", nil)
 	ward, err := authz.NewClientWith("https://ward.invalid", http.DefaultClient)
 	if err != nil {
 		t.Fatal(err)

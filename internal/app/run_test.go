@@ -8,40 +8,20 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
-	"os"
 	"testing"
 	"time"
 	"uuid"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/luminyra/cask"
+	"github.com/luminyra/cask/casktest"
 	"github.com/luminyra/seal/safe"
 )
 
 // TestRun starts the whole process on a schema of its own and checks the
 // probes, the metrics and the problem responses of the API.
 func TestRun(t *testing.T) {
-	dsn, err := url.Parse(os.Getenv("COFFER_TEST_DATABASE_URL"))
-	if err != nil || dsn.Host == "" {
-		t.Fatal("use integration.sh")
-	}
-	admin, err := cask.Open("pgx", cask.PoolConfig{URL: dsn.String()}, cask.Config{Dialect: cask.Postgres})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer admin.Close()
-	schema := "run_" + uuid.NewV7().String()[:8]
-	if _, err := admin.Pool().ExecContext(t.Context(), "CREATE SCHEMA "+schema); err != nil {
-		t.Fatal(err)
-	}
-	q := dsn.Query()
-	q.Set("search_path", schema)
-	dsn.RawQuery = q.Encode()
-
 	key := safe.GenerateKey()
 	lookup := env(map[string]string{
-		"COFFER_DATABASE_URL":  dsn.String(),
+		"COFFER_DATABASE_URL":  casktest.URL(t, "COFFER_TEST_DATABASE_URL"),
 		"COFFER_WARD_ORIGIN":   "http://127.0.0.1:1",
 		"COFFER_KEYS":          "1:" + key,
 		"COFFER_DIGEST_KEY":    key,
