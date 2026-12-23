@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -21,6 +23,7 @@ import (
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
+	"github.com/luminyra/trans"
 	"github.com/luminyra/veto"
 	"github.com/luminyra/ward/authz"
 )
@@ -48,8 +51,12 @@ type Config struct {
 	MCP       MCP             `toml:"mcp" env:"MCP"`
 	// ConsoleURL is where managers decide about invocations; agents whose
 	// invocation waits are given a link under it.
-	ConsoleURL string   `toml:"console_url" env:"CONSOLE_URL" usage:"base URL of the console, for links to approvals"`
-	Internal   Internal `toml:"internal" env:"INTERNAL"`
+	ConsoleURL string `toml:"console_url" env:"CONSOLE_URL" usage:"base URL of the console, for links to approvals"`
+	// CORSOrigins are the origins the console is served from, such as
+	// https://coffer-console.example.com, unless a proxy serves it on the
+	// API's own.
+	CORSOrigins []string `toml:"cors_origins" env:"CORS_ORIGINS" usage:"origins the console is served from, when not the API's own"`
+	Internal    Internal `toml:"internal" env:"INTERNAL"`
 	// AccessLog logs each request to the credential API.
 	AccessLog bool             `toml:"access_log" env:"ACCESS_LOG" usage:"log each API request"`
 	Log       sl.Config        `toml:"log" env:"LOG"`
@@ -106,6 +113,12 @@ func (c Config) Validate() error {
 			u, err := url.Parse(s)
 			if s != "" && (err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "") {
 				return veto.Fail("URL", "must be an http or https URL without a query")
+			}
+			return nil
+		}),
+		veto.Field("cors_origins", c.CORSOrigins, func(origins []string) error {
+			if slices.ContainsFunc(origins, func(o string) bool { return strings.Contains(o, "*") || o == "null" }) || (trans.CORSConfig{AllowedOrigins: origins}).Validate() != nil {
+				return veto.Fail("ORIGIN", "must be origins such as https://coffer-console.example.com, without a path or a wildcard")
 			}
 			return nil
 		}),

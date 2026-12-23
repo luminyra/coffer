@@ -104,7 +104,7 @@ func (s *Server) mcpHandler(o MCPOptions) (http.Handler, error) {
 	}
 	return trans.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Set("Cache-Control", "no-store")
-		c, err := s.authenticate(r)
+		c, err := s.authenticate(r, false)
 		if err == nil && !invokes(c.Principal) {
 			err = coffersdk.ErrDenied
 		}

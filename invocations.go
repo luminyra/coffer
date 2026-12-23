@@ -51,7 +51,7 @@ func (s *Server) viewInvocation(r invocationRow, manager bool) coffersdk.Invocat
 	if r.State == coffersdk.StateWaiting || r.State == coffersdk.StateApproved {
 		out.Approval = &coffersdk.Approval{Digest: r.Digest, ExpiresAt: r.ApprovalExpiresAt.Time}
 		if s.consoleURL != "" {
-			out.Approval.URL = s.consoleURL + "/approvals/" + url.PathEscape(r.ID)
+			out.Approval.URL = s.consoleURL + "/#/approvals/" + url.PathEscape(r.ID)
 		}
 	}
 	if !manager {
@@ -186,12 +186,15 @@ func (s *Server) lookInvocation(ctx context.Context, c caller, id string) (coffe
 }
 
 // invocationFilter narrows the list of invocations. Empty fields do not.
-type invocationFilter struct{ actor, action, state, credential string }
+type invocationFilter struct {
+	actor, action, state, credential string
+	unreviewed                       bool
+}
 
 func (s *Server) listInvocations(ctx context.Context, c caller, f invocationFilter, p paging) (coffersdk.Page[coffersdk.Invocation], error) {
 	rows, err := s.db.List[invocationRow](ctx, invocationRows+` AND i.id < @before::uuid AND (@actor = '' OR i.actor = @actor) AND (@action = '' OR i.action = @action)
-  AND (@state = '' OR i.state = @state) AND (@credential = '' OR i.credential::text = @credential) ORDER BY i.id DESC LIMIT @limit`, cask.Args{
-		"tenant": c.tenant, "before": p.before, "actor": f.actor, "action": f.action, "state": f.state, "credential": f.credential,
+  AND (@state = '' OR i.state = @state) AND (NOT @unreviewed::boolean OR r.invocation IS NULL) AND (@credential = '' OR i.credential::text = @credential) ORDER BY i.id DESC LIMIT @limit`, cask.Args{
+		"tenant": c.tenant, "before": p.before, "actor": f.actor, "action": f.action, "state": f.state, "credential": f.credential, "unreviewed": f.unreviewed,
 		"limit": p.limit + 1,
 	})
 	return page(rows, err, p, func(r invocationRow) coffersdk.Invocation { return s.viewInvocation(r, true) }, func(r invocationRow) string { return r.ID })

@@ -89,7 +89,7 @@ func TestLoadLimitsAndRetention(t *testing.T) {
 	}
 	for name, value := range map[string]string{
 		"COFFER_RETENTION_RESULTS": "0s", "COFFER_RETENTION_PARAMS": "1h", "COFFER_LIMITS_PER_CALLER": "0/1m",
-		"COFFER_CONSOLE_URL": "javascript:alert(1)",
+		"COFFER_CONSOLE_URL": "javascript:alert(1)", "COFFER_CORS_ORIGINS": "https://*.example.com",
 	} {
 		vars[name] = value
 		if _, err := Load(nil, env(vars), io.Discard); err == nil {

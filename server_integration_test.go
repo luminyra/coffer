@@ -3,9 +3,12 @@
 package coffer
 
 import (
+	json "encoding/json/v2"
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
@@ -446,5 +449,99 @@ func TestWhoMay(t *testing.T) {
 		if manages(tc.p) != tc.manages || invokes(tc.p) != tc.invokes {
 			t.Errorf("%+v", tc.p)
 		}
+	}
+}
+
+// What the console asks beside what managers do: who is signed in, from
+// another origin, and which unknown outcomes nobody looked into yet.
+func TestConsole(t *testing.T) {
+	w := newWorld(t, func(o *Options) { o.CORSOrigins = []string{"https://console.example"}; o.MCP = &MCPOptions{} })
+	for who, want := range map[string]string{
+		"alice": `{"id":"alice","name":"Name of alice","organization_id":"org","manager":true}`,
+		"carol": `{"id":"carol","name":"Name of carol","organization_id":"org","manager":false}`,
+		"robot": `{"id":"robot","name":"Name of robot","organization_id":"org","manager":false}`,
+		"both":  `{"id":"both","name":"Name of both","organization_id":"org","manager":false}`,
+	} {
+		if status, _, text := w.request("GET", "/v1/me", who, ""); status != 200 || strings.TrimSpace(text) != want {
+			t.Errorf("%s: %d %s", who, status, text)
+		}
+	}
+	if status, _, _ := w.request("GET", "/v1/me", "nobody", ""); status != 403 {
+		t.Error(status)
+	}
+	for origin, admitted := range map[string]bool{"https://console.example": true, "https://evil.example": false} {
+		allowed := ""
+		if admitted {
+			allowed = origin
+		}
+		if _, h, _ := w.request("GET", "/v1/me", "alice", "", "Origin", origin); h.Get("Access-Control-Allow-Origin") != allowed || h.Get("Access-Control-Allow-Credentials") != "" {
+			t.Error(origin, h)
+		}
+		status, h, _ := w.request("OPTIONS", "/v1/grants", "", "", "Origin", origin, "Access-Control-Request-Method", "POST", "Access-Control-Request-Headers", "authorization,content-type,idempotency-key")
+		if (status == 204) != admitted || h.Get("Access-Control-Allow-Origin") != allowed {
+			t.Error(origin, status, h)
+		}
+		if _, h, _ := w.request("OPTIONS", "/mcp", "", "", "Origin", origin, "Access-Control-Request-Method", "POST"); h.Get("Access-Control-Allow-Origin") != "" {
+			t.Error("MCP admits", origin)
+		}
+	}
+
+	c := w.register("alice", "main")
+	w.grant("alice", "robot", c, "github.issues.comment", approval(false))
+	w.github.set(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(502) })
+	first := must(w.c.Invoke(t.Context(), "robot", "one", comment))(t)
+	second := must(w.c.Invoke(t.Context(), "robot", "two", comment))(t)
+	if first.State != "unknown" || second.State != "unknown" {
+		t.Fatal(first, second)
+	}
+	must(w.c.Resolve(t.Context(), "alice", first.ID, "absent", "x"))(t)
+	for query, want := range map[string]string{"": second.ID + " " + first.ID, "&reviewed=false": second.ID} {
+		_, _, text := w.request("GET", "/v1/invocations?state=unknown"+query, "alice", "")
+		var page coffersdk.Page[coffersdk.Invocation]
+		if err := json.Unmarshal([]byte(text), &page); err != nil {
+			t.Fatal(err, text)
+		}
+		var ids []string
+		for _, i := range page.Items {
+			ids = append(ids, i.ID)
+		}
+		if strings.Join(ids, " ") != want {
+			t.Errorf("%q: %v", query, ids)
+		}
+	}
+	if status, _, _ := w.request("GET", "/v1/invocations?reviewed=no", "alice", ""); status != 400 {
+		t.Error(status)
+	}
+}
+
+// A page of the console reads several lists at once. Ward is asked once for
+// them, but anew for every change.
+func TestReadersAreAskedAboutOnce(t *testing.T) {
+	w := newWorld(t)
+	var asked atomic.Int32
+	w.people.hook(func(int) { asked.Add(1) })
+	var wg sync.WaitGroup
+	for _, path := range []string{"/v1/me", "/v1/providers", "/v1/credentials", "/v1/grants", "/v1/approvals", "/v1/invocations", "/v1/audit"} {
+		wg.Go(func() {
+			if status, _, text := w.request("GET", path, "alice", ""); status != 200 {
+				t.Error(path, status, text)
+			}
+		})
+	}
+	wg.Wait()
+	if n := asked.Load(); n != 1 {
+		t.Errorf("ward was asked %d times", n)
+	}
+	w.people.change("alice", func(p *authz.Principal) { p.Manager = false })
+	if status, _, _ := w.request("POST", "/v1/credentials", "alice", "{}"); status != 403 {
+		t.Error("a change was let through on what ward said before:", status)
+	}
+	time.Sleep(readersKept + 100*time.Millisecond)
+	if status, _, _ := w.request("GET", "/v1/credentials", "alice", ""); status != 403 {
+		t.Error("a former manager still reads:", status)
+	}
+	// What is remembered is for one token only.
+	if status, _, _ := w.request("GET", "/v1/credentials", "carol", ""); status != 403 {
+		t.Error(status)
 	}
 }

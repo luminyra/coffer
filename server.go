@@ -21,6 +21,7 @@ import (
 	"github.com/luminyra/cask"
 	"github.com/luminyra/coffer/internal/action"
 	coffersdk "github.com/luminyra/coffer/sdk"
+	"github.com/luminyra/memo"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/trans"
@@ -45,6 +46,8 @@ type Server struct {
 	paused        sync.Map // when each credential that its provider limits may be used again, by ID
 	retention     Retention
 	consoleURL    string
+	cors          trans.Middleware
+	readers       *memo.Cache[string, caller]
 	mcp           http.Handler // nil when it is off
 	cmd           commands
 }
@@ -70,6 +73,9 @@ type Options struct {
 	// ConsoleURL is where managers decide about invocations. Callers whose
 	// invocation waits are told.
 	ConsoleURL string
+	// CORSOrigins are the origins that the console is served from, when that
+	// is not this server's own. MCP is not for browsers and admits none.
+	CORSOrigins []string
 	// MCP, when not nil, serves the actions as MCP tools at /mcp.
 	MCP *MCPOptions
 	// Layers wrap every command, outermost first, outside coffer's own log,
@@ -98,6 +104,11 @@ func New(ctx context.Context, o Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	cors := trans.CORSConfig{AllowedOrigins: o.CORSOrigins, AllowedMethods: []string{http.MethodGet, http.MethodPost},
+		AllowedHeaders: []string{"Authorization", "Content-Type", "Idempotency-Key"}, MaxAge: time.Hour}
+	if err := cors.Validate(); err != nil {
+		return nil, err
+	}
 	schema, err := fs.Sub(migrations, "migrations")
 	if err != nil {
 		return nil, err
@@ -120,7 +131,10 @@ func New(ctx context.Context, o Options) (*Server, error) {
 	s := &Server{db: o.DB, identity: o.Identity, engine: engine, keys: o.Keys, digestKey: append([]byte(nil), o.DigestKey...), audit: audit,
 		credentials: credentials{o.DB, o.Keys}, perCaller: perCaller, perCredential: perCredential,
 		retention:  Retention{cmp.Or(o.Retention.Results, 7*24*time.Hour), cmp.Or(o.Retention.Params, 90*24*time.Hour)},
-		consoleURL: strings.TrimSuffix(o.ConsoleURL, "/")}
+		consoleURL: strings.TrimSuffix(o.ConsoleURL, "/"), cors: trans.CORS(cors)}
+	if s.readers, err = newReaders(s.identify); err != nil {
+		return nil, err
+	}
 	s.buildCommands(o.Layers)
 	if o.MCP != nil {
 		if s.mcp, err = s.mcpHandler(*o.MCP); err != nil {
@@ -140,6 +154,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	// For agents. Each checks for itself what its caller may do.
 	for pattern, h := range map[string]endpoint{
+		"GET /v1/me":           func(_ *http.Request, c caller) (any, error) { return whoami(c), nil },
 		"GET /v1/actions":      s.getActions,
 		"POST /v1/invocations": s.postInvocation,
 		"GET /v1/invocations/{id}": func(r *http.Request, c caller) (any, error) {
@@ -226,10 +241,26 @@ func (s *Server) Handler() http.Handler {
 	} {
 		mux.Handle(pattern, s.serve(h, true))
 	}
+	root := http.NewServeMux()
+	root.Handle("/", s.cors(mux))
 	if s.mcp != nil {
-		mux.Handle("/mcp", s.mcp)
+		root.Handle("/mcp", s.mcp)
 	}
-	return trans.Chain(mux, trans.Recover(nil))
+	return trans.Chain(root, trans.Recover(nil))
+}
+
+// me is who calls, for the console: which organization their token speaks
+// for, and whether they manage its credentials. It grants nothing, as every
+// endpoint checks for itself.
+type me struct {
+	ID           string `json:"id"`
+	Name         string `json:"name,omitzero"`
+	Organization string `json:"organization_id,omitzero"`
+	Manager      bool   `json:"manager"`
+}
+
+func whoami(c caller) me {
+	return me{c.ID, action.Legible(c.Name), c.Org, manages(c.Principal)}
 }
 
 // serve authenticates the caller, applies the limit of agents, and turns
@@ -256,7 +287,7 @@ func (s *Server) serve(h endpoint, manager bool) http.Handler {
 const maxBody = 512 << 10
 
 func (s *Server) answer(r *http.Request, h endpoint, manager bool) (any, error) {
-	c, err := s.authenticate(r)
+	c, err := s.authenticate(r, r.Method == http.MethodGet && (manager || r.Pattern == "GET /v1/me"))
 	if err != nil {
 		return nil, err
 	}
@@ -300,12 +331,17 @@ func (s *Server) budget(credential string) error {
 
 // authenticate returns the caller of r. Ward decides about the token. What
 // comes before that is never audited: anyone could fill a tenant's audit.
-func (s *Server) authenticate(r *http.Request) (caller, error) {
+// recent lets what ward said within readersKept do.
+func (s *Server) authenticate(r *http.Request, recent bool) (c caller, err error) {
 	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
 		return caller{}, errUnauthenticated
 	}
-	c, err := s.identify(r.Context(), token)
+	if recent {
+		c, _, err = s.readers.Get(r.Context(), token)
+	} else {
+		c, err = s.identify(r.Context(), token)
+	}
 	if err != nil {
 		return caller{}, err
 	}
@@ -390,7 +426,15 @@ func (s *Server) getInvocations(r *http.Request, c caller) (any, error) {
 		return nil, err
 	}
 	q := r.URL.Query()
-	return s.listInvocations(r.Context(), c, invocationFilter{actor: q.Get("actor"), action: q.Get("action"), state: q.Get("state"), credential: q.Get("credential_id")}, p)
+	var unreviewed bool
+	switch q.Get("reviewed") {
+	case "":
+	case "false":
+		unreviewed = true
+	default:
+		return nil, refuse(coffersdk.ErrInvalid, "reviewed: must be false or absent")
+	}
+	return s.listInvocations(r.Context(), c, invocationFilter{unreviewed: unreviewed, actor: q.Get("actor"), action: q.Get("action"), state: q.Get("state"), credential: q.Get("credential_id")}, p)
 }
 
 func (s *Server) getAudit(r *http.Request, c caller) (any, error) {

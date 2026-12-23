@@ -255,7 +255,7 @@ func TestApprovalCoversExactly(t *testing.T) {
 	c := w.register("alice", "main")
 	w.grant("alice", "robot", c, "github.issues.comment")
 	first := must(w.c.Invoke(ctx, "robot", "k", comment))(t)
-	if first.State != "waiting" || first.Approval.URL != "https://coffer.example/approvals/"+first.ID || first.Result != nil {
+	if first.State != "waiting" || first.Approval.URL != "https://coffer.example/#/approvals/"+first.ID || first.Result != nil {
 		t.Fatalf("%+v", first)
 	}
 	shown := must(w.c.Approvals(ctx, "bob", coffersdk.Paging{}))(t).Items

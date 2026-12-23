@@ -20,10 +20,14 @@ Coffer performs described actions instead of one built-in operation, and decides
 - Limits per agent and per credential, and a pause while the provider limits a credential.
 - Jobs that settle interrupted invocations, remove old results and parameters, and check the audit.
 - `coffer verify-audit`.
+- A web console in `web/`, for approvals, credentials, grants, invocations and the audit, with an nginx image of its own.
+- `COFFER_CORS_ORIGINS` admits the console's origin, `GET /v1/me` says who is signed in, and `GET /v1/invocations?reviewed=false` leaves out reviewed ones.
 - `Invocation.Hidden` and `Grant.Hidden` point out characters that do not show, and `Grant.Warning` a grant to write without approval.
 
 ### Changed
 
+- What Ward says about a manager is kept for 2 seconds for requests that only read. Changes and calls of machines ask every time.
+- Links to approvals are `<console>/#/approvals/<id>`.
 - The HTTP API and the SDK are generic: `POST /v1/invocations` replaces `invoke`, `recover` and `operations`. There is no compatibility layer.
 - Results are encrypted and kept for 7 days, parameters for 90.
 - Refused requests say what is wrong with them. The SDK's errors carry that text, and `ErrLimited` is new.

@@ -2,7 +2,7 @@ GO ?= go
 export GOWORK := off
 
 .DEFAULT_GOAL := help
-.PHONY: help fmt fmt-check tidy vet fix test check vuln integration
+.PHONY: help fmt fmt-check tidy vet fix test check vuln integration web web-check
 
 help: ## List targets
 	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  %-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -33,6 +33,12 @@ test: ## Run randomized race tests
 
 integration: ## Run the PostgreSQL integration tests in Docker
 	sh integration.sh
+
+web: ## Build the web console into web/dist, a static site deployed apart from coffer
+	cd web && pnpm install --frozen-lockfile && pnpm build
+
+web-check: ## Lint, type check, test and build the web console
+	cd web && pnpm install --frozen-lockfile && pnpm lint && pnpm types:check && pnpm test && pnpm build
 
 vuln: ## Scan for reachable vulnerabilities
 	govulncheck ./...
