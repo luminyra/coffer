@@ -2,70 +2,168 @@
 
 # Coffer
 
-Coffer is the credential service for Ward. Its pilot operation lists GitHub issues for one numeric repository ID per grant. The caller receives issue numbers, titles and states. A credential administrator can register, rotate, disable and audit a credential. An agent can only invoke a granted operation and check its status.
+Coffer lets an AI agent act on an outside service, such as GitHub, with a credential the agent never sees. A manager stores the credential and grants the agent single actions on named repositories. The agent asks for an action. Coffer checks the grant, waits for a person's approval where the grant asks for one, makes the request itself and returns only the fields that the action describes. All of it is audited.
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/coffer/cover.webp" alt="A paper ticket hangs from a locked indigo chest." width="640"></p>
 
-## Run the local demonstration
+[Ward](https://github.com/luminyra/ward) says who is calling. Coffer decides what they may do.
 
-With Go 1.27 and Docker running, from a clone of this repository:
+## What an agent can do
+
+Actions are descriptions compiled into Coffer ([github.toml](internal/action/github.toml)): a fixed origin, a method, a path with typed parameters, and the fields to return.
+
+| Action | Effect |
+|---|---|
+| `github.issues.list`, `github.issues.get`, `github.issues.comments` | read |
+| `github.pulls.get`, `github.pulls.files` | read |
+| `github.runs.list` | read |
+| `github.issues.create`, `github.issues.comment` | write, with approval unless the grant says otherwise |
+
+There is no way to send any other request, to read a secret back, or to get a signature or token out of Coffer.
+
+An agent uses one of three ways, all with its Ward access token, which is normally a machine's:
+
+- **MCP** at `/mcp`, off by default. It lists only the actions the agent has a grant for, as tools named like `github_issues_list`.
+- **HTTP**: `GET /v1/actions`, `POST /v1/invocations`, `GET /v1/invocations/{id}`.
+- **Go**: the client module [`github.com/luminyra/coffer/sdk`](sdk), whose package is named `coffer`.
 
 ```sh
-sh integration.sh -v -run TestCredentialLifecycle
+curl https://coffer.example/v1/invocations \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: triage-42" \
+  -d '{"action":"github.issues.comment","params":{"repository":"123","number":7,"body":"Fixed in #8."}}'
 ```
 
-The [executable SDK example](integration_test.go) creates a disposable PostgreSQL container and separate Ward and Coffer schemas, exercises both HTTP handlers with test identities, and redirects the GitHub transport to a local mock. It expects zero upstream calls for unauthorized scopes, one ordinary call, one call for two simultaneous approvals and one interrupted call. It verifies revocation, audit, rotation and recovery. Expect PASS. The script removes its container on exit. Real Ward login and organization switching are tested separately in Ward's TestDelegatedIdentity.
+The `Idempotency-Key` (`request_id` over MCP) names the call. Writes need one. Repeating a call with the same key returns the same invocation, and the provider never sees a second request for it. The same key with other content is refused with 409.
+
+The answer has a `state`:
+
+| State | Meaning |
+|---|---|
+| `waiting` | A manager has to decide, within 24 hours. Repeat the same call after that. |
+| `approved` | The next repetition of the call performs it, within 30 minutes. |
+| `denied` | A manager refused. The key stays refused. |
+| `pending` | Under way. |
+| `success` | Done. With a `reason`, it happened but its answer could not be returned. |
+| `failed` | It did not happen, or a read gave no result; `reason` says why. |
+| `unknown` | A write may or may not have happened. Coffer does not repeat it. |
+
+Coffer does not perform an invocation at the moment it is approved, because it keeps nobody's token: the repeated call proves that the agent is still the one the grant is for.
+
+## What a manager does
+
+Managers are people whom Ward calls credential managers: `credential_admin` in the organization, or anyone for their own personal credentials. Machines, and accounts with the `agent` role, never are, whatever else they hold.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /v1/providers` | providers and all actions |
+| `GET, POST /v1/credentials`, `GET /v1/credentials/{id}` | list, register, look at |
+| `POST /v1/credentials/{id}/versions`, `/activate` | stage a new secret, put it to use |
+| `POST /v1/credentials/{id}/test` | ask the provider whether it accepts a version |
+| `POST /v1/credentials/{id}/disable` | stop every use, for good |
+| `POST /v1/credentials/{id}/versions/{version}/destroy` | remove a secret that is not in use |
+| `GET, POST /v1/grants`, `POST /v1/grants/{id}/revoke` | who may do what, until when |
+| `GET /v1/approvals`, `POST /v1/approvals/{id}/approve`, `/deny` | decide about what waits |
+| `GET /v1/invocations`, `GET /v1/invocations/{id}` | what was asked for, with parameters and without results |
+| `POST /v1/invocations/{id}/resolve` | record a review of an `unknown` one |
+| `GET /v1/audit` | the tenant's audit |
+
+A grant names a machine or an agent account, one credential, one action, the repositories, and an end at most 90 days ahead. A repository is given as `owner/name`, which Coffer looks up with the credential and stores as its numeric ID, so that a repository that later takes the name is not covered. There is no "all repositories".
+
+An approval carries the `digest` of what the manager was shown. It covers the action and its version, the credential and every parameter.
+
+A registration, a grant and the lists behave as you would expect of an API: `Idempotency-Key` on the first two, `limit` and `cursor` on lists. Errors are `application/problem+json`.
+
+## Run the tests
+
+With Go 1.27 and Docker running:
+
+```sh
+sh integration.sh
+```
+
+The script starts a disposable PostgreSQL and removes it on exit. The tests use a fake GitHub, fake people and, in `TestWithWard`, Ward's own handler and schema. They need no credentials and make no outside request.
 
 <p align="center"><a href="https://images.luminyra.dev/luminyra/github/coffer/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/coffer/demo.webp" alt="A Ward grant allows listing issues in repository 123. Asking for 124 makes no upstream call. The mock for 123 returns issue 2 and pull request 3. Only open issue 2, titled first, reaches the agent." width="760"></a></p>
 
 ## Start the service
 
-Use a dedicated empty PostgreSQL database and database role for Coffer. The server creates its schema and Wake tables at startup. Use a separate Ward database. Set Ward's `coffer_origin` to this service's origin and restart Ward. Keep origins stable and use TLS beyond loopback.
+Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at startup. Set Ward's `coffer_origin` to this service's origin: Ward serves `/v1/authz/`, which Coffer asks about identities, only then, and without it every call is refused with 403. Use TLS beyond loopback.
 
 | Environment | Purpose |
 |---|---|
-| COFFER_DATABASE_URL | PostgreSQL DSN for the Coffer role |
-| COFFER_WARD_ORIGIN | Ward HTTPS origin, loopback HTTP for local use, or `disc:///ward-http` with discovery |
-| COFFER_KEYS | Seal Safe keyring, space-separated id:base64 values with 32 random bytes per key |
-| COFFER_DIGEST_KEY | Separate stable 32-byte base64 key for registration fingerprints |
-| COFFER_ADDR | API listen address, default 127.0.0.1:8174 |
+| COFFER_DATABASE_URL | PostgreSQL DSN |
+| COFFER_WARD_ORIGIN | Ward's HTTPS origin, loopback HTTP for local use, or `disc:///ward-http` with discovery |
+| COFFER_KEYS | Seal Safe keyring, space-separated id:base64 values with 32 random bytes per key; encrypts secrets and results |
+| COFFER_DIGEST_KEY | separate stable 32-byte base64 key for registration fingerprints |
+| COFFER_ADDR | API address, default 127.0.0.1:8174 |
 | COFFER_INTERNAL_ADDR | `/livez`, `/readyz` and `/metrics`, default 127.0.0.1:8175 |
-| COFFER_TELEMETRY_OTLP_ENDPOINT | Optional OTLP/gRPC collector for traces, metrics and logs |
+| COFFER_MCP_ENABLED | serve MCP at `/mcp`, default false |
+| COFFER_MCP_HOSTS | host names MCP clients use; needed behind a proxy on the same machine |
+| COFFER_CONSOLE_URL | where managers decide; waiting agents get a link under it |
+| COFFER_LIMITS_PER_CALLER | requests of one agent, default `60/1m burst=60` |
+| COFFER_LIMITS_PER_CREDENTIAL | provider requests with one credential, default `300/1m burst=300` |
+| COFFER_RETENTION_RESULTS | how long results are kept, default 168h |
+| COFFER_RETENTION_PARAMS | how long parameters are kept, default 2160h |
+| COFFER_TELEMETRY_OTLP_ENDPOINT | optional OTLP/gRPC collector |
 
-**Discovery and service identity.** With `[discovery]` (`COFFER_DISCOVERY_ENABLED`, `COFFER_DISCOVERY_ADDRESS` such as `coffer:8174`, `COFFER_DISCOVERY_CONSUL_ADDR`), Coffer registers its API in Consul as `coffer` while it is ready and withdraws it before it drains, so Ward reaches it with `coffer_origin = "disc:///coffer"`; and `ward_origin = "disc:///ward-http"` reaches Ward's HTTP instances the same way. With `[identity]` ([seal/workload](https://github.com/luminyra/seal/tree/main/workload): certificate, key and authorities of the platform), the API serves mutual TLS as `spiffe://<trust_domain>/coffer`, Coffer calls Ward with its certificate and, with `identity.tokens.client_secret`, a service token, and it learns from Ward's certificate or token that Ward is the one checking an owner. Ward then admits only coffer and atoll to `/v1/authz/`. Calls to Ward get a span, retries and a breaker either way. In the SDK, `coffer.NewWithClient(origin, client)` takes a client with such an identity.
+Each setting can also come from a flag or from the TOML file that `-config` or COFFER_CONFIG names. `coffer -h` lists them all and marks the secret ones, which the startup log redacts. `coffer check` validates the configuration and exits.
 
-Each setting can also come from a flag or from the TOML file that `-config` or COFFER_CONFIG names; `go run ./cmd/coffer -h` lists them all, with defaults, and marks the secret ones, which the startup log redacts. `coffer check` validates the configuration and exits. Errors are `application/problem+json` responses; the SDK reads only their status codes. A caller over its Ward request budget is answered with 429, which the SDK reports as `ErrUnavailable`.
+**Discovery and service identity.** With `[discovery]` (`COFFER_DISCOVERY_ENABLED`, `COFFER_DISCOVERY_ADDRESS` such as `coffer:8174`, `COFFER_DISCOVERY_CONSUL_ADDR`), Coffer registers its API in Consul as `coffer` while it is ready and withdraws it before it drains, so Ward reaches it with `coffer_origin = "disc:///coffer"`; and `ward_origin = "disc:///ward-http"` reaches Ward's HTTP instances the same way. With `[identity]` ([seal/workload](https://github.com/luminyra/seal/tree/main/workload): certificate, key and authorities of the platform), the API serves mutual TLS as `spiffe://<trust_domain>/coffer`, Coffer calls Ward with its certificate and, with `identity.tokens.client_secret`, a service token, and it learns from Ward's certificate or token that Ward is the one calling. Ward then admits only coffer and atoll to `/v1/authz/`. Calls to Ward get a span, retries and a breaker either way. In the SDK, `coffer.NewWithClient(origin, client)` takes a client with such an identity.
 
-Provision keys separately from the database. Start with `go run ./cmd/coffer`. Use the Go client, [`github.com/luminyra/coffer/sdk`](sdk), a module of its own whose package is named `coffer` (`import coffer "github.com/luminyra/coffer/sdk"`, then `coffer.New`), and [authz.NewClient](https://pkg.go.dev/github.com/luminyra/ward/authz#NewClient) with current Ward access tokens. Use opaque random idempotency keys (1–100 ASCII letters, digits, underscores or hyphens). Never place credential material in those keys.
+## Security
 
-1. Register with an administrator's token. Use its returned ID for a Ward grant with target coffer, action github.issues.list, a numeric repository ID and an agent subject. A request may require human approval.
-2. For approval, the grantor calls Approve with the exact invocation and request key. The agent submits the returned approval ID on Invoke with that same key. A ticket expires within five minutes. Approving the same request again returns its ticket while it is unused and unexpired, and audits nothing; once the ticket has expired or the grant has changed version, it issues a new one; once the ticket has been used, it answers 409. Repeating an invocation uses the same key. Operation returns a status summary. Unknown outcomes need reconciliation before another request.
-3. Rotate stages a version. Activate authenticates the ciphertext and atomically changes the active version if the expected version still matches. Verify upstream acceptance separately. Disable stops local use. Revoke the grant in Ward to end the delegation. Revoking the external GitHub credential is a separate provider action.
-4. Audit lists the most recent Wake records. Use the HTTP audit endpoint's cursor parameter with the returned next cursor for older records.
+Coffer trusts whoever deploys it, Ward, the keyring and the provider. It does not trust agents, what they read, the parameters they send, or the content that comes back.
+
+**Who may do what**
+
+- Coffer asks Ward twice about every invocation: who is calling, and, right before the claim, once more about the caller, the grantor and the approver. A machine that was disabled, a deleted key, a manager who lost the role: each counts for the next request. Nothing is cached. While Ward is unreachable, everything is refused.
+- The claim checks the grant and the credential again under row locks, in the transaction that records it. A revocation either comes first and stops the claim, or comes after the request was already on its way.
+- An approval is void when it ran out, its grant ended or was replaced, the secret was rotated, or its approver is no longer a manager. The invocation then waits again.
+- What an agent may not use answers exactly like what does not exist. The refusal is audited for the tenant that owns the machine. Requests without a valid token are not audited, since anyone could fill the audit with them.
+- A manager does not see results. Being able to lend a credential is not the same as reading what was read with it.
+- A manager can already make a grant that needs no approval, so approval guards against agents, not against managers.
+
+**Where a secret goes**
+
+- Only to the origin of the credential's provider, over TLS on port 443. Neither a grant, a parameter nor any API can change that. A parameter fills one path segment, a query value or a JSON field, and never a host, a header or a path of its own.
+- Connections to private, loopback, link-local and similar addresses are refused when they are made, which also stops DNS rebinding. Redirects are not followed. Proxies from the environment are not used.
+- A response is reduced to the described fields. If one of them holds the secret, as it is or in URL, hex or base64 form, the whole result is withheld. Errors of the provider come back as a short reason, never as text.
+- Secrets are encrypted and bound to their tenant, credential, provider, kind and version. A ciphertext moved elsewhere does not open. Results are encrypted too.
+- Secrets have at least 16 characters, so that finding one in a response means something.
+
+**Once only**
+
+- The claim and its audit event are committed before the request is sent, and a claim is made once. Whatever goes wrong after that, Coffer does not send again. A write without a clear answer is `unknown`.
+- After the provider answers that it limits the credential, Coffer leaves it alone for as long as it says, at most an hour. Limits are kept in memory, per replica.
+- An agent can have 20 invocations waiting, so that it cannot bury the ones that matter.
+
+**Audit**
+
+- A change and its audit event commit together. Each tenant's events form a hash chain. A daily job and `coffer verify-audit` check it and log its last hash. Keep that log elsewhere: whoever can write to the database can also build a new chain, and only a hash kept outside shows it.
+- The audit names repositories, digests and IDs. It holds no text from parameters or results.
+
+**What Coffer does not prevent**
+
+- An agent that may read a private repository and comment on a public one can carry content from one to the other. Use separate grants, and approvals for writes.
+- An issue may contain text that tries to steer the agent. Coffer says that results are data; it cannot judge them.
+- Parameters are stored readable, since approvers must read them, until COFFER_RETENTION_PARAMS is over.
+- Whoever has both the database and the keyring has all secrets. Store and back them up apart.
+- Destroying a version removes it from the database, not from older backups, and does not revoke it at the provider.
+
+## Adding an action
+
+Add a description to [github.toml](internal/action/github.toml), and a request to `TestBuiltinRequests`. Startup fails on a description that would leave its origin, has no scope or misspells a key. Raise an action's `version` whenever it can do something else than before: grants and approvals are for one version, and `TestVersions` fails until you do. Whoever writes a description decides where a secret goes, which is why no API does it.
 
 ## How changes are applied
 
-Every write is a command: register, rotate, activate, disable, approve, an invocation's claim and its finish, a review and each rekeyed version. A command runs in one transaction with the Wake events that audit it, so a change and its audit commit or roll back together, and an audit event that cannot be written fails the change with 503. Concurrent changes to one credential lock it and apply one after the other. Disabling a disabled credential changes and audits nothing. Refused invocations are audited outside any transaction: one that Ward refuses, and one whose claim fails for a missing approval or an inactive credential. Once a claim commits, the GitHub call and its finish no longer depend on the caller: a client that disconnects does not cancel them, and the GitHub client's ten-second timeout bounds the call. A call that fails or whose outcome is unknown is logged with its repository, status or transport error, never the secret.
+Every write is a command that runs in one transaction with its audit events, so both commit or neither does. Commands are logged and traced by name, with their duration and error, never their input or result: a span and the `writ.call.duration` histogram, labeled `writ.operation` such as `invocations.Submit`. Refusals are logged at info level and failures at error level.
 
-Each command is logged and traced by name, with its duration and error, never its input or result, which may carry a secret: a command span and the `writ.call.duration` histogram, labeled `writ.operation` such as `credentials.Rotate`. Refusals, answered with a 4xx status, are logged at info level and failures at error level.
+Once an invocation is claimed, it no longer depends on its caller: one that disconnects does not cancel it. If the process ends in between, a job settles the invocation a minute later: a read failed, a write is `unknown`. Other jobs remove results and parameters whose time is over. The fact that an invocation took place, and its key, stay.
 
-## Key rotation, backup and rollback
+For an `unknown` one, look at the provider's records and record what you found with `/resolve`: `observed` or `absent`, and a reference to the evidence. That closes the case. It changes neither the state nor the result, and sends nothing.
 
-Back up the database and both sets of keys separately. First make the new encryption key readable by every replica, then put it first everywhere. Run `go run ./cmd/coffer rekey` until it reports zero changed versions. Each update authenticates the old ciphertext, checks that it has not changed and commits alongside its audit event. A failed batch can restart from the beginning. Keep older keys for backups still encrypted under them. Restore to an isolated database and verify all versions before serving traffic. To roll back, disable new calls, inspect pending operations and retain the database, grant revocations and keyring.
+## Key rotation and backup
 
-No production credentials or live upstream are needed for the tests.
+Back up the database and both keys separately. To rotate, first make the new encryption key readable by every replica, then put it first everywhere, then run `coffer rekey` until it reports zero. Each value is authenticated under its old key before it is sealed again. An interrupted run can start over. Keep older keys for as long as backups need them.
 
-## Interrupted operations and reviews
-
-Reviews live in the operation_reviews table. Invoke,
-Operation and Recover all report a pending claim older than one minute
-as unknown. A later authoritative response can complete that claim.
-
-Credential managers can call Unresolved (GET /v1/credentials/{id}/unresolved)
-to list the oldest 100 outstanding unknown operations, then Resolve
-(POST /v1/credentials/{id}/resolve) with an operation_id, finding
-(observed or absent) and evidence_ref (non-secret incident ID). Verify the
-provider records first. The transaction records the manager, timestamp and
-evidence and writes a Wake event. A duplicate or already completed case
-conflicts. A review closes the investigation only. It cannot manufacture
-a successful response, overwrite a later completion or replay a request.
+To replace a provider's token: stage it with `/versions`, check it with `/test` and its version, put it to use with `/activate`, revoke the old one at the provider, then `/destroy` the old version. Approvals given for the old one are void.

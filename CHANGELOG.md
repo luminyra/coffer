@@ -6,6 +6,36 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Coffer performs described actions instead of one built-in operation, and decides itself who may. The schema starts anew in `0001_init.sql`: use an empty database. It needs a ward whose `/v1/authz/` answers about principals.
+
+### Added
+
+- Eight GitHub actions, two of them writes, each a description that one engine checks, performs and filters.
+- Grants in Coffer: a machine or agent account, one credential, one action and version, named repositories, at most 90 days. They replace ward's delegations.
+- Approvals that show the whole request. Any manager of the tenant decides; machines and accounts with the `agent` role never do. An approval covers one digest and is used once.
+- Machines can call Coffer with their own ward tokens.
+- An MCP endpoint at `/mcp`, off by default, that lists only what the caller was granted.
+- Credentials have a name, provider, kind and expiry. They can be listed, tested and have old versions destroyed.
+- Lists of grants, approvals and invocations, and the tenant's audit.
+- Limits per agent and per credential, and a pause while the provider limits a credential.
+- Jobs that settle interrupted invocations, remove old results and parameters, and check the audit.
+- `coffer verify-audit`.
+
+### Changed
+
+- The HTTP API and the SDK are generic: `POST /v1/invocations` replaces `invoke`, `recover` and `operations`. There is no compatibility layer.
+- Results are encrypted and kept for 7 days, parameters for 90.
+- Refused requests say what is wrong with them. The SDK's errors carry that text, and `ErrLimited` is new.
+- `coffer rekey` covers results.
+
+### Security
+
+- Ward is asked again right before an invocation is claimed, also about the grantor and the approver.
+- Connections to internal addresses are refused when they are made, and proxies from the environment are not used.
+- A result that holds the credential in URL, hex or base64 form is withheld, too.
+- A ciphertext is bound to the credential's provider and kind.
+- The audit of each tenant is a hash chain, and refusals reach the tenant that owns the machine.
+
 ## [0.11.3] - 2026-12-23
 
 Released as `v0.11.3`.
