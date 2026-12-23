@@ -20,7 +20,7 @@ Coffer performs described actions instead of one built-in operation, and decides
 - Limits per agent and per credential, and a pause while the provider limits a credential.
 - Jobs that settle interrupted invocations, remove old results and parameters, and check the audit.
 - `coffer verify-audit`.
-- A web console in `web/`, for approvals, credentials, grants, invocations and the audit, with an nginx image of its own.
+- A web console in `web/`, for approvals, credentials, grants, invocations and the audit, with an nginx image of its own. Its `config.json` takes a `look_domain`, with which it shares the language, the scheme and the theme color with the other consoles, and the first two with ward's login page.
 - `COFFER_CORS_ORIGINS` admits the console's origin, `GET /v1/me` says who is signed in, and `GET /v1/invocations?reviewed=false` leaves out reviewed ones.
 - `Invocation.Hidden` and `Grant.Hidden` point out characters that do not show, and `Grant.Warning` a grant to write without approval.
 
