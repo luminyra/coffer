@@ -1,9 +1,11 @@
-// Package coffer is the Go client of Coffer, the credential service for
-// Ward. Each call takes the caller's current Ward access token, so that
-// clients refresh sessions without building a new Client: New names
-// Coffer's base URL, after which credential administrators Register,
-// Rotate, Activate, Disable and Audit credentials, and agents Invoke a
-// granted operation and check its Operation.
+// Package coffer is the Go client of Coffer, which performs actions at
+// services such as GitHub with credentials that its callers never see.
+//
+// Each call takes the caller's current Ward access token, so that clients
+// refresh sessions without building a new Client. An agent asks for Actions
+// and calls Invoke; its own identity is a Ward machine, whose tokens ward's
+// SDK gets. A manager calls Register, Grant, Approvals, Approve and the
+// rest.
 //
 // The package is named coffer and its path ends in sdk, so import it by
 // name:
