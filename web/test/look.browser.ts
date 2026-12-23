@@ -61,3 +61,28 @@ for (const look of looks) {
     });
   });
 }
+
+describe("beside the sidebar at 1024", { concurrency: 4 }, () => {
+  for (const locale of ["en-US", "zh-CN"]) {
+    for (const [address, sought] of [["", "a[role=button], td:last-child a"], ["credentials", ".pill"], [`credentials/${uid(11)}`, ".pill, button"], ["grants", ".pill, button"], ["invocations", ".pill"]]) {
+      test(`${locale} /${address} shows every state and action without scrolling`, async () => {
+        const { page, close } = await open(address, { locale, viewport: { width: 1024, height: 768 } });
+        await page.locator("tbody tr").first().waitFor();
+        await page.waitForLoadState("networkidle");
+        const [count, unseen] = await page.evaluate((sought) => {
+          const found = [...document.querySelectorAll<HTMLElement>("tbody td")].flatMap((td) => [...td.querySelectorAll<HTMLElement>(sought)]).filter((e) => e.getClientRects().length > 0);
+          const seen = (e: HTMLElement) => {
+            e.scrollIntoView({ block: "center", inline: "nearest" });
+            document.querySelector("[data-slot=table-container]")!.scrollLeft = 0;
+            const { left, right, top, bottom } = e.getBoundingClientRect();
+            return [left + 1, right - 1].every((x) => e.contains(document.elementFromPoint(x, (top + bottom) / 2)));
+          };
+          return [found.length, found.filter((e) => !seen(e)).map((e) => e.outerHTML.slice(0, 200))];
+        }, sought);
+        assert.ok(count > 0);
+        assert.deepEqual(unseen, []);
+        await close();
+      });
+    }
+  }
+});

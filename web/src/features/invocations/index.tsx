@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
-import { Id, TitleCell } from "@/components/cells";
+import { Id, narrowHidden, TitleCell } from "@/components/cells";
 import { Filters, PickFilter, TextFilter } from "@/components/filters";
 import { Machine } from "@/components/person";
 import { State } from "@/components/state";
@@ -38,6 +38,7 @@ export function Invocations() {
     col.display({
       id: "action",
       header: t("invocations.action"),
+      meta: { className: "sm:min-w-44" },
       cell: ({ row: { original: v } }) => (
         <Link to="/invocations/$invocation" params={{ invocation: v.id }} className="group block rounded-sm outline-ring focus-visible:outline-2">
           <TitleCell title={<span className="group-hover:text-brand-ink">{label("actions", v.action)}</span>} sub={targetOf(v) || t("invocations.removed")} />
@@ -56,7 +57,7 @@ export function Invocations() {
       ),
     }),
     col.display({ id: "machine", header: t("invocations.machine"), meta: { className: "max-w-72 sm:min-w-44", wide: true }, cell: ({ row: { original: v } }) => <Machine id={v.actor ?? ""} name={v.actor_name} hidden={v.hidden?.actor_name} short /> }),
-    col.display({ id: "credential", header: t("invocations.credential"), cell: ({ row }) => <Id>{row.original.credential}</Id> }),
+    col.display({ id: "credential", header: t("invocations.credential"), meta: { className: narrowHidden }, cell: ({ row }) => <Id>{row.original.credential}</Id> }),
     col.display({ id: "time", header: t("invocations.asked"), cell: ({ row }) => <When value={row.original.created_at} /> }),
   ]);
   return (
