@@ -160,10 +160,14 @@ func newServer(ctx context.Context, cfg Config, db *cask.DB, ward coffer.Identit
 	if err != nil {
 		return nil, srv.UsageError(errors.New("digest_key: invalid key"))
 	}
+	var mcp *coffer.MCPOptions
+	if cfg.MCP.Enabled {
+		mcp = &coffer.MCPOptions{Hosts: cfg.MCP.Hosts, Version: srv.Version()}
+	}
 	s, err := coffer.New(ctx, coffer.Options{
 		DB: db, Identity: ward, Keys: keys, DigestKey: digest, Layers: layers,
 		PerCaller: cfg.Limits.PerCaller, PerCredential: cfg.Limits.PerCredential,
-		Retention: coffer.Retention(cfg.Retention), ConsoleURL: cfg.ConsoleURL,
+		Retention: coffer.Retention(cfg.Retention), ConsoleURL: cfg.ConsoleURL, MCP: mcp,
 	})
 	if err != nil {
 		return nil, redact("cannot initialize the Coffer schema or keys", err, cfg.Database)

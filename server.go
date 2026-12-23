@@ -43,6 +43,7 @@ type Server struct {
 	perCredential *resil.KeyedLimiter
 	retention     Retention
 	consoleURL    string
+	mcp           http.Handler // nil when it is off
 	cmd           commands
 }
 
@@ -67,6 +68,8 @@ type Options struct {
 	// ConsoleURL is where managers decide about invocations. Callers whose
 	// invocation waits are told.
 	ConsoleURL string
+	// MCP, when not nil, serves the actions as MCP tools at /mcp.
+	MCP *MCPOptions
 	// Layers wrap every command, outermost first, outside coffer's own log,
 	// validation and transaction layers: otelwrit's middleware, for one.
 	Layers []writ.Layer
@@ -117,6 +120,11 @@ func New(ctx context.Context, o Options) (*Server, error) {
 		retention:  Retention{cmp.Or(o.Retention.Results, 7*24*time.Hour), cmp.Or(o.Retention.Params, 90*24*time.Hour)},
 		consoleURL: strings.TrimSuffix(o.ConsoleURL, "/")}
 	s.buildCommands(o.Layers)
+	if o.MCP != nil {
+		if s.mcp, err = s.mcpHandler(*o.MCP); err != nil {
+			return nil, err
+		}
+	}
 	return s, nil
 }
 
@@ -215,6 +223,9 @@ func (s *Server) Handler() http.Handler {
 		"GET /v1/audit": s.getAudit,
 	} {
 		mux.Handle(pattern, s.serve(h, true))
+	}
+	if s.mcp != nil {
+		mux.Handle("/mcp", s.mcp)
 	}
 	return trans.Chain(mux, trans.Recover(nil))
 }

@@ -45,6 +45,7 @@ type Config struct {
 	Database  cask.PoolConfig `toml:"database" env:"DATABASE"`
 	Limits    Limits          `toml:"limits" env:"LIMITS"`
 	Retention Retention       `toml:"retention" env:"RETENTION"`
+	MCP       MCP             `toml:"mcp" env:"MCP"`
 	// ConsoleURL is where managers decide about invocations; agents whose
 	// invocation waits are given a link under it.
 	ConsoleURL string   `toml:"console_url" env:"CONSOLE_URL" usage:"base URL of the console, for links to approvals"`
@@ -72,6 +73,15 @@ type Limits struct {
 type Retention struct {
 	Results time.Duration `toml:"results" env:"RESULTS" default:"168h" usage:"how long results are kept, encrypted"`
 	Params  time.Duration `toml:"params" env:"PARAMS" default:"2160h" usage:"how long parameters are kept, such as the text of a comment"`
+}
+
+// MCP serves the actions as MCP tools at /mcp of the API's address.
+type MCP struct {
+	Enabled bool `toml:"enabled" env:"ENABLED" usage:"serve MCP at /mcp"`
+	// Hosts are the names clients reach coffer by. Behind a proxy on the
+	// same machine they are needed; without them only loopback names are
+	// accepted there, against DNS rebinding.
+	Hosts []string `toml:"hosts" env:"HOSTS" usage:"accepted Host headers of MCP requests, such as coffer.example.com"`
 }
 
 // Internal serves /livez, /readyz and /metrics, which clients must not

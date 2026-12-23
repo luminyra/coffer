@@ -11,6 +11,7 @@ require (
 	github.com/luminyra/conf v0.6.0
 	github.com/luminyra/disc v0.6.0
 	github.com/luminyra/disc/consul v0.6.0
+	github.com/luminyra/dock v0.3.0
 	github.com/luminyra/ioc v0.4.1
 	github.com/luminyra/obs/otelcask v0.1.5
 	github.com/luminyra/obs/otelresil v0.3.1
