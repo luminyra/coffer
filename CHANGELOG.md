@@ -6,9 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-23
+
+Released as `v0.11.3`.
+
 ### Changed
 
-- `github.com/luminyra/ward/authz` is a module of its own, and coffer no longer requires all of ward. Release ward/authz and cask/casktest first, then `go get` both and run `go mod tidy`: until the `go.mod` file requires them, coffer builds only with the workspace's `go.work`.
+- `github.com/luminyra/ward/authz` is a module of its own, and coffer no longer requires all of ward.
 
 ### Fixed
 
