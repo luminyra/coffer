@@ -26,7 +26,7 @@ Coffer performs described actions instead of one built-in operation, and decides
 
 ### Changed
 
-- What Ward says about a manager is kept for 2 seconds for requests that only read. Changes and calls of machines ask every time.
+- For `GET /v1/me` and the reads that are for managers alone, what Ward says about the caller is kept for 2 seconds after it answered. Changes and invocations ask every time.
 - Links to approvals are `<console>/#/approvals/<id>`.
 - The HTTP API and the SDK are generic: `POST /v1/invocations` replaces `invoke`, `recover` and `operations`. There is no compatibility layer.
 - Results are encrypted and kept for 7 days, parameters for 90.
@@ -38,6 +38,8 @@ Coffer performs described actions instead of one built-in operation, and decides
 - Ward is asked again right before an invocation is claimed, also about the grantor and the approver.
 - A machine of an organization is refused once its owner is no longer a member.
 - An invocation is approved only with the parameters that its digest is for, and they stay as long as it can be.
+- A token of more than 8 KB is refused with 401 before Ward is asked.
+- `Hidden` also points out combining marks after the third in a row, which can cover the text around them.
 - Text with tag characters, line separators, single carriage returns and other characters that only hide something is refused.
 - The log names the kind of a failed request in place of the error, which could quote the credential and the URL.
 - A write that a proxy answers with 408 is unknown, not failed.

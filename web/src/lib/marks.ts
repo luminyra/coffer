@@ -25,13 +25,29 @@ export interface Piece {
 // and halves of a character.
 const unseen = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}\p{Co}\p{Cn}\p{Cs}\p{Variation_Selector}\p{Default_Ignorable_Code_Point}\u2800\ufffc\ufffd]|\u2d7f|\u{16fe4}|\u{1d159}/u;
 
+// combining are the marks that stand on the character before them. After
+// maxStacked in a row the rest are named rather than drawn: a pile of them
+// runs into the lines above and below. Coffer has the same rule in
+// internal/action/text.go, and both are tested with its hidden.json.
+const combining = /\p{M}/u;
+const maxStacked = 3;
+
+// backwards are the letters of scripts that are written from right to left,
+// by their blocks. Digits and punctuation beside them change places on the
+// screen.
+const backwards = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+
+// turns reports whether a text may be shown in another order than it has.
+export const turns = (text: string) => backwards.test(text);
+
 function usual(char: string): boolean {
   return char === " " || char === "\n" || char === "\t";
 }
 
 const codeOf = (char: string) => `U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
 
-// pieces cuts a text at the characters that a reader may not see: those
+// pieces cuts a text at the characters that a reader may not see, or that may
+// cover others: those
 // that coffer names, whose positions count Unicode characters, and any that
 // the console finds. A line feed after a carriage return ends a line and
 // takes the return with it.
@@ -40,9 +56,13 @@ export function pieces(text: string, hidden?: Hidden): Piece[] {
   const out: Piece[] = [];
   let run = "";
   const chars = Array.from(text);
+  let stacked = 0;
   chars.forEach((char, i) => {
     if (char === "\r" && chars[i + 1] === "\n" && !named.has(i)) return;
-    const code = named.get(i) ?? (!usual(char) && unseen.test(char) ? codeOf(char) : undefined);
+    const odd = !usual(char) && unseen.test(char);
+    if (combining.test(char)) stacked++;
+    else if (!odd) stacked = 0;
+    const code = named.get(i) ?? (odd || (stacked > maxStacked && combining.test(char)) ? codeOf(char) : undefined);
     if (!code) {
       run += char;
       return;

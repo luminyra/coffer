@@ -62,7 +62,12 @@ func hides(r rune) bool {
 		!unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S, unicode.Z)
 }
 
-// Mark is a character that a reader may not see.
+// maxStacked is how many marks one character may carry before the rest are
+// pointed out. Scripts need two or three. A pile of them runs into the lines
+// above and below and covers what is there.
+const maxStacked = 3
+
+// Mark is a character that a reader may not see, or that may cover others.
 type Mark struct {
 	// At is its position in the text, in characters from 0.
 	At int
@@ -70,12 +75,21 @@ type Mark struct {
 	Code string
 }
 
-// Hidden returns the characters of s that a reader may not see, at most the
-// first 100, and how many there are.
+// Hidden returns the characters of s that a reader may not see, and the
+// combining marks after the third in a row, which may cover other text: at
+// most the first 100, and how many there are. A character that does not show
+// does not end a row of marks. lib/marks.ts of the console has the same rule,
+// and testdata/hidden.json what both are tested with.
 func Hidden(s string) (marks []Mark, total int) {
-	at := 0
+	at, stacked := 0, 0
 	for _, r := range s {
-		if hides(r) {
+		hidden := hides(r)
+		if unicode.Is(unicode.M, r) {
+			stacked++
+		} else if !hidden {
+			stacked = 0
+		}
+		if hidden || stacked > maxStacked && unicode.Is(unicode.M, r) {
 			total++
 			if len(marks) < maxMarks {
 				marks = append(marks, Mark{At: at, Code: fmt.Sprintf("U+%04X", r)})

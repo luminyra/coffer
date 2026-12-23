@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -23,7 +24,6 @@ import (
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
-	"github.com/luminyra/trans"
 	"github.com/luminyra/veto"
 	"github.com/luminyra/ward/authz"
 )
@@ -98,6 +98,24 @@ type Internal struct {
 	Disabled bool   `toml:"disabled" env:"DISABLED" usage:"serve no internal listener"`
 }
 
+// consoleOrigin reports whether o is an origin that a browser sends and that
+// nobody on the way can speak for: HTTPS, or HTTP on this machine. Whoever
+// changes a page served over HTTP elsewhere has the token of whoever opens it.
+func consoleOrigin(o string) bool {
+	u, err := url.Parse(o)
+	if err != nil || u.Host == "" || o != u.Scheme+"://"+strings.ToLower(u.Host) || strings.ContainsAny(u.Host, "*,") || strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	switch u.Scheme {
+	case "https":
+		return u.Port() != "443"
+	case "http":
+		ip, err := netip.ParseAddr(u.Hostname())
+		return u.Port() != "80" && (u.Hostname() == "localhost" || err == nil && ip.IsLoopback())
+	}
+	return false
+}
+
 // Validate checks the keys and Ward's origin that are set, without
 // reporting their values; the required tags report the missing ones.
 func (c Config) Validate() error {
@@ -117,8 +135,8 @@ func (c Config) Validate() error {
 			return nil
 		}),
 		veto.Field("cors_origins", c.CORSOrigins, func(origins []string) error {
-			if slices.ContainsFunc(origins, func(o string) bool { return strings.Contains(o, "*") || o == "null" }) || (trans.CORSConfig{AllowedOrigins: origins}).Validate() != nil {
-				return veto.Fail("ORIGIN", "must be origins such as https://coffer-console.example.com, without a path or a wildcard")
+			if slices.ContainsFunc(origins, func(o string) bool { return !consoleOrigin(o) }) {
+				return veto.Fail("ORIGIN", "must be HTTPS origins such as https://coffer-console.example.com, or HTTP on loopback, written as browsers do: in lower case, without a path, a wildcard or the default port")
 			}
 			return nil
 		}),

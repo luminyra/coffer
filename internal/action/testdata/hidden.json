@@ -1,0 +1,12 @@
+[
+  {"text": "", "marks": []},
+  {"text": "plain\n\tline\r\n", "marks": []},
+  {"text": "nga\u0302\u0301y \u0e17\u0e35\u0e48 \u05d1\u05bc\u05b0\u05c1", "marks": []},
+  {"text": "e\u0301\u0302\u0303", "marks": []},
+  {"text": "e\u0301\u0302\u0303\u0304x\u0335", "marks": [{"at": 4, "code": "U+0304"}]},
+  {"text": "a\u0335\u20e0\u030a\u0335\u20e0\u030a\u0335\u20e0\u030a b", "marks": [{"at": 4, "code": "U+0335"}, {"at": 5, "code": "U+20E0"}, {"at": 6, "code": "U+030A"}, {"at": 7, "code": "U+0335"}, {"at": 8, "code": "U+20E0"}, {"at": 9, "code": "U+030A"}]},
+  {"text": "a\u0301\u0302\u200b\u0303\u0304", "marks": [{"at": 3, "code": "U+200B"}, {"at": 5, "code": "U+0304"}]},
+  {"text": "\ud83d\ude00\u0301\n\u0301\u0301\u0301\u0301", "marks": [{"at": 6, "code": "U+0301"}]},
+  {"text": "1\ufe0f\u20e3", "marks": [{"at": 1, "code": "U+FE0F"}]},
+  {"text": "a\u200bb\u3000c", "marks": [{"at": 1, "code": "U+200B"}, {"at": 3, "code": "U+3000"}]}
+]

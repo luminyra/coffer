@@ -26,9 +26,9 @@ The look, the shell, tables, forms and dialogs, and signing in at ward, switchin
 
 `src/features` holds a folder per page, `src/components` the parts pages share, and `src/lib` the API client, the queries and the logic that `pnpm test` covers. `look` has the made-up data. Four rules are worth knowing:
 
-- **What a machine wrote is text.** Parameters and names are shown by `PlainText` and `Name` (`src/components/plain-text.tsx`), never as Markdown, HTML or links. Characters that Coffer reports in `hidden` get a mark with their code where they are, and their number is stated. Nothing is cut off or folded away before a decision.
+- **What a machine wrote is text.** Parameters and names are shown by `PlainText` and `Name` (`src/components/plain-text.tsx`), never as Markdown, HTML or links. Characters that Coffer reports in `hidden` get a mark with their code where they are, and their number is stated. `src/lib/marks.ts` finds them by the same rule as Coffer, and both are tested with `internal/action/testdata/hidden.json`. Where a text has a script written from right to left, a note says that the order may differ. Nothing is cut off or folded away before a decision.
 - **An approval is for what was shown.** It carries the `digest` that came with the text on the page. When Coffer answers that the invocation changed, the page loads it again and the manager reads it again.
-- **A secret is only typed.** `SecretInput` is not controlled by React, so the value is in no attribute, and it is not offered to autofill. The value is dropped from memory's request state once it is sent. No API returns one.
+- **A secret is only typed.** `SecretInput` is not controlled by React, so the value is in no attribute, and it is not offered to autofill. The value is dropped from what the page keeps of the request once it is sent, and from the field as its form closes, whether that worked or not. No API returns one.
 - **A change is made once.** Its idempotency key stays the same until Coffer has answered (`src/lib/idempotency.ts`), so a form sent again after the network failed repeats the first attempt. The key is kept by the open page: after a reload, look at the list first.
 
 ## Configure
@@ -41,7 +41,9 @@ The look, the shell, tables, forms and dialogs, and signing in at ward, switchin
 
 - `issuer` is ward's `issuer`.
 - `client_id` is the ID of the app in ward that the machines and their organizations belong to. Coffer sees only what is of the same app as the token.
-- `server` is where Coffer's API is reached: an address, whose Coffer lists the console's origin in `COFFER_CORS_ORIGINS`, or `/` for the console's own origin behind one reverse proxy that passes `/v1/` on.
+- `server` is where Coffer's API is reached: an address, whose Coffer lists the console's origin in `COFFER_CORS_ORIGINS`, or `/` for the console's own origin behind one reverse proxy that passes `/v1/` on. Coffer accepts origins with HTTPS, or HTTP on loopback.
+
+Where Coffer has an `[identity]` of the platform, use the reverse proxy: it calls Coffer with a certificate of its own, and `identity.client_certs` stays `"require"`. Browsers cannot reach such a Coffer directly, and `"optional"` would let whoever has a token in without a certificate: see [the console in Coffer's README](../README.md#the-web-console).
 
 The app in ward needs:
 

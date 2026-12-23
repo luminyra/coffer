@@ -3,6 +3,8 @@
 package coffer
 
 import (
+	"context"
+	"crypto/sha256"
 	json "encoding/json/v2"
 	"errors"
 	"net/http"
@@ -511,6 +513,54 @@ func TestConsole(t *testing.T) {
 	}
 	if status, _, _ := w.request("GET", "/v1/invocations?reviewed=no", "alice", ""); status != 400 {
 		t.Error(status)
+	}
+}
+
+// What is not a token of ward's by its size never gets to ward, whatever the
+// request, and tokens do not stay in memory.
+func TestTokensAreBoundedAndNotKept(t *testing.T) {
+	w := newWorld(t)
+	var asked atomic.Int32
+	w.people.hook(func(int) { asked.Add(1) })
+	for _, c := range []struct{ method, path string }{{"GET", "/v1/me"}, {"GET", "/v1/credentials"}, {"GET", "/v1/actions"}, {"POST", "/v1/grants"}, {"POST", "/v1/invocations"}} {
+		if status, _, _ := w.request(c.method, c.path, strings.Repeat("x", maxToken+1), "{}"); status != 401 {
+			t.Error(c.method, c.path, status)
+		}
+	}
+	if n := asked.Load(); n != 0 {
+		t.Errorf("ward was asked %d times", n)
+	}
+	if status, _, _ := w.request("GET", "/v1/me", strings.Repeat("x", maxToken), ""); status != 403 || asked.Load() != 1 {
+		t.Error("the longest token:", status, asked.Load())
+	}
+	c, err := w.readers.get(t.Context(), "alice")
+	if err != nil || c.token != "alice" {
+		t.Fatal(c, err)
+	}
+	kept := 0
+	for key, c := range w.readers.kept.All() {
+		kept++
+		if key != sha256.Sum256([]byte("alice")) || c.ID != "alice" || c.token != "" {
+			t.Errorf("%x: %+v", key, c)
+		}
+	}
+	if kept != 1 {
+		t.Error("kept", kept)
+	}
+	// One who gives up does not take the answer from others who wait for it.
+	hold := make(chan struct{})
+	w.people.hook(func(int) { <-hold })
+	gone, leave := context.WithCancel(t.Context())
+	left, stayed := make(chan error, 1), make(chan error, 1)
+	go func() { _, err := w.readers.get(gone, "bob"); left <- err }()
+	go func() { _, err := w.readers.get(t.Context(), "bob"); stayed <- err }()
+	leave()
+	if err := <-left; !errors.Is(err, context.Canceled) {
+		t.Error(err)
+	}
+	close(hold)
+	if err := <-stayed; err != nil {
+		t.Error(err)
 	}
 }
 

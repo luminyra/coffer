@@ -2,10 +2,12 @@ package coffer
 
 import (
 	"context"
+	"crypto/sha256"
 	"slices"
 	"time"
 
 	coffersdk "github.com/luminyra/coffer/sdk"
+	"github.com/luminyra/conc"
 	"github.com/luminyra/memo"
 	"github.com/luminyra/wake"
 	"github.com/luminyra/ward/authz"
@@ -28,27 +30,57 @@ type caller struct {
 	tenant, token string
 }
 
-// readersKept is how long who holds a token is remembered for the reads of
-// managers. A page of the console makes several at once, and ward limits how
-// often it is asked about one user.
+// readersKept is how long what ward said about the holder of a token does for
+// GET /v1/me and the lists and pages of managers. A page of the console makes
+// several such requests at once, and ward limits how often it is asked about
+// one user.
 const readersKept = 2 * time.Second
 
-// newReaders remembers who makes the reads that only managers may, by token.
-// Everything else, such as every change and every call of a machine, asks
-// ward anew.
-func newReaders(identify func(context.Context, string) (caller, error)) (*memo.Cache[string, caller], error) {
-	return memo.New(memo.Config[string, caller]{Capacity: 1000, TTL: readersKept, LoadTimeout: 10 * time.Second,
-		Loader: func(ctx context.Context, tokens []string) (map[string]caller, error) {
-			out := make(map[string]caller, len(tokens))
-			for _, token := range tokens {
-				c, err := identify(ctx, token)
-				if err != nil {
-					return nil, err
-				}
-				out[token] = c
+// readers remembers who makes such requests. Everything else, such as every
+// change and every invocation, asks ward anew.
+//
+// Entries stay in memory until they are read again or pushed out, so they
+// are kept by the hash of the token, without the token itself. The hash alone
+// cannot ask ward, which is why asking is not left to the cache's loader.
+type readers struct {
+	identify func(context.Context, string) (caller, error)
+	kept     *memo.Cache[[sha256.Size]byte, caller]
+	asking   conc.Singleflight[[sha256.Size]byte, caller]
+}
+
+func newReaders(identify func(context.Context, string) (caller, error)) (*readers, error) {
+	kept, err := memo.New(memo.Config[[sha256.Size]byte, caller]{Capacity: 1000, TTL: readersKept})
+	return &readers{identify: identify, kept: kept}, err
+}
+
+// get returns the caller that token belongs to. Requests that come at the
+// same time wait for one answer of ward's, which one of them giving up does
+// not end. Failures are not kept.
+func (r *readers) get(ctx context.Context, token string) (caller, error) {
+	key := sha256.Sum256([]byte(token))
+	c, ok := r.kept.Peek(key)
+	if !ok {
+		var err error
+		c, err = r.asking.Do(ctx, key, func(ctx context.Context) (caller, error) {
+			if c, ok := r.kept.Peek(key); ok {
+				return c, nil
 			}
-			return out, nil
-		}})
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			c, err := r.identify(ctx, token)
+			if err != nil {
+				return caller{}, err
+			}
+			c.token = ""
+			r.kept.Set(key, c)
+			return c, nil
+		})
+		if err != nil {
+			return caller{}, err
+		}
+	}
+	c.token = token
+	return c, nil
 }
 
 // identify returns the caller that token belongs to. It fails for one who
