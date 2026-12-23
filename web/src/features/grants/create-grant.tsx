@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { DatePicker } from "@luminyra/console/date-picker";
 import { ErrorAlert } from "@luminyra/console/error-alert";
 import { FormDialog } from "@luminyra/console/form-dialog";
 import { FormField } from "@luminyra/console/form-field";
@@ -97,7 +98,7 @@ export function CreateGrant() {
       <FormField control={form.control} name="subject" label={t("grants.subject")} description={t("grants.subjectHint")}>
         {(field) => (
           <>
-            <Input {...field} className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+            <Input {...field} className="font-mono" autoComplete="off" spellCheck={false} />
             {known.length > 0 && (
               <div className="flex flex-col items-start gap-1">
                 <span className="text-xs text-muted-foreground">{t("grants.known")}</span>
@@ -162,7 +163,7 @@ export function CreateGrant() {
         </Note>
       )}
       <FormField control={form.control} name="expires" label={t("grants.until")} description={t("grants.untilHint", { days: longest })}>
-        {(field) => <Input {...field} type="date" min={ahead(0)} max={ahead(longest)} />}
+        {(field) => <DatePicker {...field} min={ahead(0)} max={ahead(longest)} />}
       </FormField>
     </FormDialog>
   );

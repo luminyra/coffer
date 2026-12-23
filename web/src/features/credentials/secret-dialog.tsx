@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { DatePicker } from "@luminyra/console/date-picker";
 import { FormDialog } from "@luminyra/console/form-dialog";
 import { FormField } from "@luminyra/console/form-field";
 import { SelectDropdown } from "@luminyra/console/select-dropdown";
@@ -75,7 +76,7 @@ export function RegisterDialog({ trigger }: { trigger: ReactElement }) {
         {(field) => <SecretInput {...field} />}
       </FormField>
       <FormField control={form.control} name="expires" label={t("credentials.expires")} description={t("credentials.expiresHint")}>
-        {(field) => <Input {...field} type="date" min={ahead(0)} />}
+        {(field) => <DatePicker {...field} min={ahead(0)} clearable />}
       </FormField>
     </FormDialog>
   );
@@ -107,7 +108,7 @@ export function RotateDialog({ credential: c, trigger }: { credential: Credentia
         {(field) => <SecretInput {...field} />}
       </FormField>
       <FormField control={form.control} name="expires" label={t("credentials.expires")} description={t("credentials.expiresHint")}>
-        {(field) => <Input {...field} type="date" min={ahead(0)} />}
+        {(field) => <DatePicker {...field} min={ahead(0)} clearable />}
       </FormField>
       <Note>{t("credentials.rotateNote")}</Note>
     </FormDialog>
