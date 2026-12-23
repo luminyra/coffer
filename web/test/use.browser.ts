@@ -35,6 +35,32 @@ describe("a decision", { concurrency: 3 }, () => {
     await close();
   });
 
+  test("a pile of accents is named rather than drawn over other text", async () => {
+    const { page, close } = await open("credentials");
+    await page.route(`**/v1/invocations/${plain}`, async (route) => {
+      const json = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...json, params: { ...json.params, body: `first line\nx${"\u0335\u20e0\u030a".repeat(20)}y\nlast line` } } });
+    });
+    await page.goto(`${base}/#/approvals/${plain}`);
+    await page.getByText("This call holds 57 characters that do not show").waitFor();
+    assert.equal(await page.locator("mark[data-hidden]").count(), 57);
+    assert.doesNotMatch(await page.getByRole("group", { name: "Text" }).innerText(), /\p{M}{4}/u);
+    await close();
+  });
+
+  test("text from right to left comes with a warning about its order", async () => {
+    const { page, close } = await open(`approvals/${plain}`);
+    const warning = page.getByText("The order on the screen may differ from the text");
+    assert.equal(await warning.count(), 0);
+    await page.route(`**/v1/invocations/${plain}`, async (route) => {
+      const json = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...json, params: { ...json.params, body: "\u05e9\u05dc\u05dd 100 (50)" } } });
+    });
+    await page.reload();
+    await warning.waitFor();
+    await close();
+  });
+
   test("a long text is there from its first line to its last", async () => {
     const { page, close } = await open(`approvals/${long}`, { viewport: { width: 390, height: 844 } });
     const body = page.getByRole("group", { name: "Text" });
@@ -201,6 +227,18 @@ describe("a secret", { concurrency: 3 }, () => {
       return [document.documentElement.outerHTML.includes(s) && "markup", values && "fields", JSON.stringify({ ...localStorage }).includes(s) && "localStorage", JSON.stringify({ ...sessionStorage }).includes(s) && "sessionStorage", location.href.includes(s) && "address", document.cookie.includes(s) && "cookies"].filter(Boolean);
     }, secret);
 
+  // remembered counts the texts with the secret that the page's memory holds.
+  const remembered = async (page: Page) => {
+    const devtools = await page.context().newCDPSession(page);
+    const chunks: string[] = [];
+    devtools.on("HeapProfiler.addHeapSnapshotChunk", ({ chunk }) => chunks.push(chunk));
+    await devtools.send("HeapProfiler.enable");
+    await devtools.send("HeapProfiler.collectGarbage");
+    await devtools.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false });
+    await devtools.detach();
+    return chunks.join("").split(secret).length - 1;
+  };
+
   test("is written, sent once and nowhere to be found after", async () => {
     const { page, problems, sent, close } = await open("credentials");
     const said: string[] = [];
@@ -239,6 +277,7 @@ describe("a secret", { concurrency: 3 }, () => {
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await dialog.waitFor({ state: "hidden" });
     assert.deepEqual(await held(page), []);
+    assert.equal(await remembered(page), 0, "nor in memory");
     await page.getByRole("button", { name: "Rotate", exact: true }).click();
     assert.equal(await dialog.getByLabel("Secret", { exact: true }).inputValue(), "");
     await close();

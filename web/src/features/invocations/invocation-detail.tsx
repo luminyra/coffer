@@ -16,7 +16,7 @@ import { ReviewDialog } from "@/features/invocations/review-dialog";
 import { useTarget } from "@/features/invocations/target";
 import { useLabel } from "@/hooks/use-label";
 import type { Invocation, Param } from "@/lib/api";
-import { type Hidden, hiddenIn, length } from "@/lib/marks";
+import { type Hidden, hiddenIn, length, turns } from "@/lib/marks";
 import { invocationQuery, providersQuery } from "@/lib/queries";
 
 // An approval's link and the list of invocations lead to the same page, each
@@ -43,6 +43,7 @@ function Shown({ invocation: v }: { invocation: Invocation }) {
   const params = Object.entries(v.params ?? {});
   // What a machine wrote is counted here, too: see lib/marks.
   const hidden = hiddenIn(v.actor_name ?? "", v.hidden?.actor_name) + params.reduce((n, [name, value]) => n + hiddenIn(String(value), v.hidden?.[`params.${name}`]), 0);
+  const turned = turns(v.actor_name ?? "") || params.some(([, value]) => turns(String(value)));
   const target = useTarget()(v);
   const undecided = v.state === "waiting";
   return (
@@ -57,6 +58,11 @@ function Shown({ invocation: v }: { invocation: Invocation }) {
         {hidden > 0 && (
           <Note alarm title={t("approval.hidden", { count: hidden })}>
             {t("approval.hiddenHint")}
+          </Note>
+        )}
+        {turned && (
+          <Note alarm title={t("approval.turned")}>
+            {t("approval.turnedHint")}
           </Note>
         )}
         <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">

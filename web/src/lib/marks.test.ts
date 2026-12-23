@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { hiddenIn, length, lines, pieces } from "./marks.ts";
+import { hiddenIn, length, lines, type Mark, pieces, turns } from "./marks.ts";
 
 test("marks stand where coffer counts them, after characters of two units", () => {
   assert.deepEqual(pieces("😀a\u200bb", { count: 1, marks: [{ at: 2, code: "U+200B" }] }), [{ text: "😀a" }, { text: "\u200b", code: "U+200B" }, { text: "b" }]);
@@ -30,6 +31,25 @@ test("every kind that may not show is marked, and usual text is not", () => {
 test("lines keep empty ones, and marks in their place", () => {
   assert.deepEqual(lines("a\r\n\nb\u200bc"), [[{ text: "a" }], [], [{ text: "b" }, { text: "\u200b", code: "U+200B" }, { text: "c" }]]);
   assert.deepEqual(lines(""), [[]]);
+});
+
+test("finds by itself what coffer does, in the texts of coffer's own test", () => {
+  const cases: { text: string; marks: Mark[] }[] = JSON.parse(readFileSync(new URL("../../../internal/action/testdata/hidden.json", import.meta.url), "utf8"));
+  assert.ok(cases.length > 0);
+  for (const { text, marks } of cases) {
+    let at = 0;
+    const found: Mark[] = [];
+    for (const piece of pieces(text.replaceAll("\r\n", "\n"))) {
+      if (piece.code) found.push({ at, code: piece.code });
+      at += length(piece.text);
+    }
+    assert.deepEqual(found, marks, JSON.stringify(text));
+  }
+});
+
+test("text from right to left is noticed, and no other", () => {
+  for (const text of ["pay 100 \u05e9\u05dc\u05d5\u05dd", "\u0645\u0631\u062d\u0628\u0627", "\u{1e900}"]) assert.ok(turns(text), text);
+  for (const text of ["", "Fixed in #8.", "中文，标点。", "\u0928\u092e\u0938\u094d\u0924\u0947 \u0e17\u0e35\u0e48 😀 → ½"]) assert.ok(!turns(text), text);
 });
 
 test("length counts characters, not units", () => {

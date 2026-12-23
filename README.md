@@ -88,7 +88,7 @@ A grant names a machine or an agent account, one credential, one action, the rep
 
 An approval carries the `digest` of what the manager was shown. It covers the action and its version, the credential and every parameter. An invocation whose parameters are no longer stored as they were asked for cannot be approved: its caller has to repeat the call first.
 
-Characters that only serve to hide text or to make it read differently, such as tag characters, line separators, bidirectional controls and a carriage return without a line feed, are refused in parameters, and replaced with U+FFFD in the names of machines. Others that do not show, or show as a space other than the usual one, are part of emoji and of some scripts. For those, `hidden` lists each text that has some, how many, and the position and code of the first 100. Whatever shows an invocation to a manager must point them out, show parameters as plain text without rendering Markdown or HTML, and show the `actor` ID beside the name, which whoever runs the machine may have chosen.
+Characters that only serve to hide text or to make it read differently, such as tag characters, line separators, bidirectional controls and a carriage return without a line feed, are refused in parameters, and replaced with U+FFFD in the names of machines. Others that do not show, or show as a space other than the usual one, are part of emoji and of some scripts. Combining marks are accepted, but a pile of them covers the text around it, so those after the third in a row count as well. For all of these, `hidden` lists each text that has some, how many, and the position and code of the first 100. Whatever shows an invocation to a manager must point them out, show parameters as plain text without rendering Markdown or HTML, say that the order may differ where a text has a script written from right to left, and show the `actor` ID beside the name, which whoever runs the machine may have chosen.
 
 A grant that lets its subject write without approval comes back with a `warning`: see [what Coffer does not prevent](#security).
 
@@ -108,7 +108,9 @@ A registration, a grant and the lists behave as you would expect of an API: `Ide
 
 Managers sign in at Ward with the app that the machines belong to. Set COFFER_CONSOLE_URL to the console's address, so that waiting agents get a link to the approval, and COFFER_CORS_ORIGINS to its origin, unless a proxy serves the console on the API's own. [web/README.md](web/README.md) has the rest.
 
-With `[identity]`, set `identity.client_certs = "optional"` if browsers reach the API directly: they have no certificate of the platform.
+With `[identity]`, put a reverse proxy between browsers and the API: it shows them a public certificate, calls Coffer with a certificate of its own from the platform, and keeps `identity.client_certs = "require"`. If `identity.callers` is set, add the proxy to it.
+
+`client_certs = "optional"` is not a way around the proxy. It holds for the whole API, `/mcp` included: whoever can reach the port and has a token, be it a stolen one, then needs no certificate, and `identity.callers` does not apply to whoever shows none. Browsers would still refuse Coffer's certificate, unless every computer trusts the platform's authority.
 
 ## Run the tests
 
@@ -139,7 +141,7 @@ Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at
 | COFFER_MCP_ENABLED | serve MCP at `/mcp`, default false |
 | COFFER_MCP_HOSTS | host names MCP clients use; needed behind a proxy on the same machine |
 | COFFER_CONSOLE_URL | where managers decide; waiting agents get a link under it |
-| COFFER_CORS_ORIGINS | origins the console is served from, when not the API's own; `/mcp` admits none |
+| COFFER_CORS_ORIGINS | origins the console is served from, when not the API's own: HTTPS, or HTTP on loopback; `/mcp` admits none |
 | COFFER_LIMITS_PER_CALLER | requests of one agent, default `60/1m burst=60` |
 | COFFER_LIMITS_PER_CREDENTIAL | provider requests with one credential, default `300/1m burst=300` |
 | COFFER_RETENTION_RESULTS | how long results are kept, default 168h |
@@ -156,7 +158,7 @@ Coffer trusts whoever deploys it, Ward, the keyring and the provider. It does no
 
 **Who may do what**
 
-- Coffer asks Ward twice about every invocation: who is calling, and, right before the claim, once more about the caller, the grantor and the approver. A machine that was disabled, a deleted key, a manager who lost the role: each counts for the next request. The one exception is what managers only read: Ward's answer about them is kept for 2 seconds, since a page of the console makes several requests at once. While Ward is unreachable, everything else is refused.
+- Coffer asks Ward twice about every invocation: who is calling, and, right before the claim, once more about the caller, the grantor and the approver. A machine that was disabled, a deleted key, a manager who lost the role: each counts for the next request. The one exception is `GET /v1/me` and the reads that are for managers alone: what Ward says about their caller, whoever it is, is kept for 2 seconds after it answered, since a page of the console makes several requests at once. So a manager who lost the role may read for that much longer. Refusals and failures of Ward are not kept. While Ward is unreachable, everything else is refused.
 - A machine of an organization works only as long as the person who owns it is a member. Ward itself lets it go on, but whoever left may still hold its key. When its owner leaves, every use is refused at once; give the machine to another member, or make it the organization's own. A machine without an owner is not affected.
 - The claim checks the grant and the credential again under row locks, in the transaction that records it. A revocation either comes first and stops the claim, or comes after the request was already on its way.
 - An approval is void when it ran out, its grant ended or was replaced, the secret was rotated, or its approver is no longer a manager. The invocation then waits again.

@@ -89,12 +89,38 @@ func TestLoadLimitsAndRetention(t *testing.T) {
 	}
 	for name, value := range map[string]string{
 		"COFFER_RETENTION_RESULTS": "0s", "COFFER_RETENTION_PARAMS": "1h", "COFFER_LIMITS_PER_CALLER": "0/1m",
-		"COFFER_CONSOLE_URL": "javascript:alert(1)", "COFFER_CORS_ORIGINS": "https://*.example.com",
+		"COFFER_CONSOLE_URL": "javascript:alert(1)",
 	} {
 		vars[name] = value
 		if _, err := Load(nil, env(vars), io.Discard); err == nil {
 			t.Errorf("%s=%s was accepted", name, value)
 		}
 		delete(vars, name)
+	}
+}
+
+func TestConsoleOrigin(t *testing.T) {
+	for _, o := range []string{"https://c.example", "https://c.example:8443", "http://localhost:5173", "http://localhost", "http://127.0.0.1:8080", "http://[::1]:8080", "https://[2001:db8::1]"} {
+		if !consoleOrigin(o) {
+			t.Error("refused:", o)
+		}
+	}
+	for _, o := range []string{
+		"", "*", "null", "c.example", "https://", "https://*.example.com", "https://c.example/", "https://c.example/x", "https://c.example?x", "https://c.example#x", "https://u@c.example", "https://C.example", "HTTPS://c.example",
+		"https://c.example:443", "https://c.example:", "http://localhost:80", "http://c.example", "http://10.0.0.1", "http://localhost.example.com", "http://127.0.0.1.example.com",
+		"javascript://x", "file://x", "chrome-extension://abc", "ws://localhost", "https://a.example,https://b.example",
+	} {
+		if consoleOrigin(o) {
+			t.Error("accepted:", o)
+		}
+	}
+	key := safe.GenerateKey()
+	vars := map[string]string{"COFFER_DATABASE_URL": "postgres://db/coffer", "COFFER_WARD_ORIGIN": "https://ward.example", "COFFER_KEYS": "1:" + key, "COFFER_DIGEST_KEY": key, "COFFER_CORS_ORIGINS": "https://c.example,http://localhost:5173"}
+	if cfg, err := Load(nil, env(vars), io.Discard); err != nil || len(cfg.CORSOrigins) != 2 {
+		t.Fatal(cfg.CORSOrigins, err)
+	}
+	vars["COFFER_CORS_ORIGINS"] = "https://c.example,http://c.example"
+	if _, err := Load(nil, env(vars), io.Discard); err == nil || !strings.Contains(err.Error(), "cors_origins") {
+		t.Fatal(err)
 	}
 }

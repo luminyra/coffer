@@ -21,7 +21,6 @@ import (
 	"github.com/luminyra/cask"
 	"github.com/luminyra/coffer/internal/action"
 	coffersdk "github.com/luminyra/coffer/sdk"
-	"github.com/luminyra/memo"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/trans"
@@ -47,7 +46,7 @@ type Server struct {
 	retention     Retention
 	consoleURL    string
 	cors          trans.Middleware
-	readers       *memo.Cache[string, caller]
+	readers       *readers
 	mcp           http.Handler // nil when it is off
 	cmd           commands
 }
@@ -311,6 +310,10 @@ func (s *Server) answer(r *http.Request, h endpoint, manager bool) (any, error) 
 	return h(r, c)
 }
 
+// maxToken is far more than a token of ward's takes. Without it, whoever has
+// none could have coffer hold and pass on what they send.
+const maxToken = 8 << 10
+
 // errUnauthenticated answers 401.
 var errUnauthenticated = errors.New("no bearer token")
 
@@ -334,11 +337,11 @@ func (s *Server) budget(credential string) error {
 // recent lets what ward said within readersKept do.
 func (s *Server) authenticate(r *http.Request, recent bool) (c caller, err error) {
 	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
+	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" || len(token) > maxToken {
 		return caller{}, errUnauthenticated
 	}
 	if recent {
-		c, _, err = s.readers.Get(r.Context(), token)
+		c, err = s.readers.get(r.Context(), token)
 	} else {
 		c, err = s.identify(r.Context(), token)
 	}

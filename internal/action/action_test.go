@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -182,6 +184,33 @@ func TestHidden(t *testing.T) {
 	}
 	if marks, n := Hidden(strings.Repeat("\u200b", 250)); n != 250 || len(marks) != 100 || marks[99].At != 99 {
 		t.Error(n, len(marks))
+	}
+}
+
+// The console has a test with the same texts, in lib/marks.test.ts.
+func TestHiddenAsInTheConsole(t *testing.T) {
+	raw, err := os.ReadFile("testdata/hidden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Text  string `json:"text"`
+		Marks []struct {
+			At   int    `json:"at"`
+			Code string `json:"code"`
+		} `json:"marks"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) == 0 {
+		t.Fatal(len(cases), err)
+	}
+	for _, c := range cases {
+		var want []Mark
+		for _, m := range c.Marks {
+			want = append(want, Mark(m))
+		}
+		if got, n := Hidden(c.Text); n != len(want) || !slices.Equal(got, want) {
+			t.Errorf("%+q: %v, want %v", c.Text, got, want)
+		}
 	}
 }
 
