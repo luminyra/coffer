@@ -20,6 +20,7 @@ Coffer performs described actions instead of one built-in operation, and decides
 - Limits per agent and per credential, and a pause while the provider limits a credential.
 - Jobs that settle interrupted invocations, remove old results and parameters, and check the audit.
 - `coffer verify-audit`.
+- `Invocation.Hidden` and `Grant.Hidden` point out characters that do not show, and `Grant.Warning` a grant to write without approval.
 
 ### Changed
 
@@ -31,10 +32,15 @@ Coffer performs described actions instead of one built-in operation, and decides
 ### Security
 
 - Ward is asked again right before an invocation is claimed, also about the grantor and the approver.
+- A machine of an organization is refused once its owner is no longer a member.
+- An invocation is approved only with the parameters that its digest is for, and they stay as long as it can be.
+- Text with tag characters, line separators and other characters that only hide something is refused.
+- The log names the kind of a failed request in place of the error, which could quote the credential and the URL.
+- A write that a proxy answers with 408 is unknown, not failed.
 - Connections to internal addresses are refused when they are made, and proxies from the environment are not used.
-- A result that holds the credential in URL, hex or base64 form is withheld, too.
+- A result that holds the credential in URL, HTML, hex or base64 form is withheld, too.
 - A ciphertext is bound to the credential's provider and kind.
-- The audit of each tenant is a hash chain, and refusals reach the tenant that owns the machine.
+- The audit of each tenant is a hash chain, and refusals reach the tenant that owns the machine. The check notices tenants whose events are gone and events outside the chain.
 
 ## [0.11.3] - 2026-12-23
 

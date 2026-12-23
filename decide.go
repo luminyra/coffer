@@ -3,10 +3,10 @@ package coffer
 import (
 	"context"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/luminyra/cask"
+	"github.com/luminyra/coffer/internal/action"
 	coffersdk "github.com/luminyra/coffer/sdk"
 )
 
@@ -33,20 +33,22 @@ func (in decideInvocation) Validate() error {
 	if len(in.reason) > 500 || !utf8.ValidString(in.reason) {
 		return refuse(coffersdk.ErrInvalid, "reason: must be at most 500 bytes")
 	}
-	for _, r := range in.reason {
-		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
-			return refuse(coffersdk.ErrInvalid, "reason: must be one line of text")
-		}
+	if !action.OneLine(in.reason) {
+		return refuse(coffersdk.ErrInvalid, "reason: must be one line of text")
 	}
 	return nil
 }
+
+// errNothingShown refuses an approval of something that the manager cannot
+// have seen.
+var errNothingShown = refuse(coffersdk.ErrConflict, "the invocation's parameters are no longer there as they were asked for; its caller has to repeat the call")
 
 type decide struct{ s *Server }
 
 func (h decide) Handle(ctx context.Context, in decideInvocation) (coffersdk.Invocation, error) {
 	var none coffersdk.Invocation
-	row, err := h.s.db.Get[struct{ State, Digest, Request string }](ctx,
-		"SELECT state, digest, request_id AS request FROM invocations WHERE id = @id AND tenant = @tenant FOR UPDATE", cask.Args{
+	row, err := h.s.db.Get[struct{ State, Digest, Request, Action, Credential, Params string }](ctx,
+		"SELECT state, digest, request_id AS request, action, credential::text, COALESCE(params::text, '') AS params FROM invocations WHERE id = @id AND tenant = @tenant FOR UPDATE", cask.Args{
 			"id": in.id, "tenant": in.caller.tenant,
 		})
 	if err != nil {
@@ -63,6 +65,16 @@ func (h decide) Handle(ctx context.Context, in decideInvocation) (coffersdk.Invo
 		decision, name = coffersdk.StateApproved, "invocation.approve"
 		if row.Digest != in.digest {
 			return none, refuse(coffersdk.ErrConflict, "the digest is not that of the invocation; look at it again")
+		}
+		// What the manager was shown must be what the digest stands for.
+		// Without parameters, or with an action that has changed since,
+		// there is nothing they could have judged.
+		a := h.s.engine.Action(row.Action)
+		if a == nil || row.Params == "" {
+			return none, errNothingShown
+		}
+		if params, err := a.Bind([]byte(row.Params)); err != nil || digestOf(a, row.Credential, params) != row.Digest {
+			return none, errNothingShown
 		}
 		live, err := h.s.db.Get[bool](ctx, `SELECT a.expires_at > clock_timestamp() AND i.version = c.current_version AND `+inForce+`
   FROM invocations i JOIN approvals a ON a.invocation = i.id JOIN grants g ON g.id = i.grant_id JOIN credentials c ON c.id = i.credential

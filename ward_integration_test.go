@@ -29,13 +29,15 @@ func TestWithWard(t *testing.T) {
 		}
 	}
 	id := func() string { return uuid.NewV7().String() }
-	app, org, user, robot, key := id(), id(), id(), id(), id()
+	app, org, user, owner, robot, key := id(), id(), id(), id(), id(), id()
 	exec("INSERT INTO pools VALUES ($1)", app)
 	exec("INSERT INTO apps(id,name,created_at,pool_id) VALUES ($1,'test',now(),$1)", app)
 	exec("INSERT INTO organizations VALUES ($1,$2,'demo',now())", org, app)
 	exec("INSERT INTO users(id,pool_id,display_name,password_hash,status,created_at,updated_at,version) VALUES ($1,$2,'Alice','x','active',now(),now(),1)", user, app)
 	exec("INSERT INTO organization_members VALUES ($1,$2,'credential_admin',now())", org, user)
-	exec("INSERT INTO machines(id,app_id,pool_id,organization_id,display_name,kind,created_at,updated_at) VALUES ($1,$2,$2,$3,'Robot','agent',now(),now())", robot, app, org)
+	exec("INSERT INTO users(id,pool_id,display_name,password_hash,status,created_at,updated_at,version) VALUES ($1,$2,'Olga','x','active',now(),now(),1)", owner, app)
+	exec("INSERT INTO organization_members VALUES ($1,$2,'member',now())", org, owner)
+	exec("INSERT INTO machines(id,app_id,pool_id,organization_id,owner_id,display_name,kind,created_at,updated_at) VALUES ($1,$2,$2,$3,$4,'Robot','agent',now(),now())", robot, app, org, owner)
 	exec("INSERT INTO machine_keys(id,machine_id,public_key,name,created_at) VALUES ($1,$2,'x','test',now())", key, robot)
 	machine := "machine_" + robot
 	ward := httptest.NewServer(authz.NewHandler(iam.Pool(), func(_ context.Context, token string) (authz.Actor, error) {
@@ -71,11 +73,19 @@ func TestWithWard(t *testing.T) {
 		t.Error(err)
 	}
 	// The grantor loses the role, gets it back, then the key is deleted.
-	exec("UPDATE organization_members SET roles = 'member'")
+	exec("UPDATE organization_members SET roles = 'member' WHERE user_id = $1", user)
 	if _, err := w.c.Invoke(ctx, "robot", "k", comment); !errors.Is(err, coffersdk.ErrDenied) {
 		t.Error(err)
 	}
-	exec("UPDATE organization_members SET roles = 'credential_admin'")
+	exec("UPDATE organization_members SET roles = 'credential_admin' WHERE user_id = $1", user)
+	must(w.c.Invoke(ctx, "robot", "k", comment))(t)
+	// The machine's owner leaves the organization with their account and the
+	// machine still active, and comes back.
+	exec("DELETE FROM organization_members WHERE user_id = $1", owner)
+	if _, err := w.c.Invoke(ctx, "robot", "k", comment); !errors.Is(err, coffersdk.ErrDenied) {
+		t.Error(err)
+	}
+	exec("INSERT INTO organization_members VALUES ($1,$2,'member',now())", org, owner)
 	must(w.c.Invoke(ctx, "robot", "k", comment))(t)
 	exec("DELETE FROM machine_keys WHERE id = $1", key)
 	if _, err := w.c.Invoke(ctx, "robot", "k", comment); !errors.Is(err, coffersdk.ErrDenied) {

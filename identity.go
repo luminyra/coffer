@@ -78,15 +78,24 @@ func (c caller) wakeActor() wake.Actor {
 	return wake.UserActor(c.ID)
 }
 
-// vouch asks ward again about c, and about the grantors of permits and the
-// approver. It returns the permits whose grantor still manages credentials
-// in c's tenant, and whether the approver does. It is the last thing coffer
-// does before it claims an invocation, so that a machine that was disabled,
-// a key that was deleted or a role that was taken away counts at once.
+// vouch asks ward again about c and the owner of its machine, and about the
+// grantors of permits and the approver. It returns the permits whose
+// grantor still manages credentials in c's tenant, and whether the approver
+// does. It is the last thing coffer does before it claims an invocation, so
+// that a machine that was disabled, a key that was deleted or a role that
+// was taken away counts at once.
+//
+// Ward lets a machine of an organization go on when its owner leaves it.
+// Coffer does not: the owner may still hold the machine's key, and with it
+// would go on using credentials of an organization that they left.
 func (s *Server) vouch(ctx context.Context, c caller, permits []permit, approver string) (kept []permit, approved bool, err error) {
 	var ids []string
 	if approver != "" {
 		ids = append(ids, approver)
+	}
+	owned := c.Org != "" && c.Owner != ""
+	if owned && c.Owner != approver {
+		ids = append(ids, c.Owner)
 	}
 	for _, p := range permits {
 		if !slices.Contains(ids, p.Grantor) && len(ids) < authz.MaxPrincipals {
@@ -97,12 +106,20 @@ func (s *Server) vouch(ctx context.Context, c caller, permits []permit, approver
 	if err != nil {
 		return nil, false, err
 	}
-	if now.Caller.ID != c.ID || tenantOf(now.Caller) != c.tenant || !invokes(now.Caller) {
+	if now.Caller.ID != c.ID || now.Caller.Owner != c.Owner || tenantOf(now.Caller) != c.tenant || !invokes(now.Caller) {
+		return nil, false, coffersdk.ErrDenied
+	}
+	// Ward leaves out whoever is not a member of the organization.
+	member := func(id string) (authz.Principal, bool) {
+		p, ok := now.Principals[id]
+		return p, ok && p.ID == id && p.Active && p.Kind == authz.KindUser && tenantOf(p) == c.tenant
+	}
+	if _, ok := member(c.Owner); owned && !ok {
 		return nil, false, coffersdk.ErrDenied
 	}
 	vouches := func(id string) bool {
-		p, ok := now.Principals[id]
-		return ok && p.ID == id && manages(p) && tenantOf(p) == c.tenant
+		p, ok := member(id)
+		return ok && manages(p)
 	}
 	for _, p := range permits {
 		if vouches(p.Grantor) {

@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 )
 
 // ErrParams is a refused set of parameters. Its message is for the caller
@@ -110,11 +108,12 @@ func (p Param) bind(raw jsontext.Value) (any, error) {
 		return nil, fmt.Errorf("must be one of %s", strings.Join(p.Values, ", "))
 	}
 	for _, r := range s {
-		// Bidirectional controls make text read differently from what is
-		// sent, which would mislead whoever approves it.
-		if r == utf8.RuneError || unicode.Is(unicode.Bidi_Control, r) ||
-			unicode.IsControl(r) && (p.Type != "text" || r != '\n' && r != '\t' && r != '\r') {
-			return nil, errors.New("has a control character")
+		if p.Type == "text" && (r == '\n' || r == '\t' || r == '\r') {
+			continue
+		}
+		// It would mislead whoever approves the call.
+		if misleads(r) {
+			return nil, fmt.Errorf("has the character U+%04X, which is not allowed", r)
 		}
 	}
 	return s, nil

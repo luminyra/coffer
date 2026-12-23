@@ -1,13 +1,18 @@
 package action
 
 import (
+	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
+	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +21,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/luminyra/trans/client"
 )
 
 const secret = "test-only_credential+/=0123456789"
@@ -138,6 +145,60 @@ func TestBindRefuses(t *testing.T) {
 	}
 }
 
+// Text that hides something from whoever approves it is refused if nobody
+// needs it, and pointed out otherwise.
+func TestHidden(t *testing.T) {
+	a := builtin(t).Action("github.issues.comment")
+	bind := func(s string) error {
+		raw, _ := json.Marshal(map[string]any{"repository": "1", "number": 1, "body": s})
+		_, err := a.Bind(raw)
+		return err
+	}
+	for _, r := range []rune{0, 0x1b, 0x7f, 0x85, 0x061c, 0x200e, 0x200f, 0x2028, 0x2029, 0x202a, 0x202e, 0x2066, 0x2069, 0x206a, 0x206f, 0xfdd0, 0xfeff, 0xfff9, 0xfffb, 0xffff, 0x1fffe,
+		0xe0000, 0xe0001, 0xe0020, 0xe0041, 0xe007f, 0xe0080, 0xe01f0, 0xe0fff} {
+		if s := "a" + string(r) + "b"; bind(s) == nil || Legible(s) != "a\ufffdb" || OneLine(s) {
+			t.Errorf("U+%04X is allowed", r)
+		}
+	}
+	for _, r := range []rune{0xad, 0x034f, 0x115f, 0x1160, 0x17b4, 0x180b, 0x180e, 0x200b, 0x200c, 0x200d, 0x2060, 0x2061, 0x2064, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xffa0, 0xe000, 0xe0100, 0xe01ef, 0x1d173, 0x0378} {
+		s := "é" + string(r) + "b"
+		if err := bind(s); err != nil || Legible(s) != s || !OneLine(s) {
+			t.Errorf("U+%04X is refused: %v", r, err)
+		}
+		if marks, n := Hidden(s); n != 1 || len(marks) != 1 || marks[0] != (Mark{1, fmt.Sprintf("U+%04X", r)}) {
+			t.Errorf("U+%04X: %v %d", r, marks, n)
+		}
+	}
+	for _, s := range []string{"plain\n\tline\r\n", "中文，全角　空格", "עברית and العربية", "नमस्ते e\u0301", "😀 → ½ €", "a\u00a0b"} {
+		if marks, n := Hidden(s); bind(s) != nil || n != 0 || marks != nil {
+			t.Errorf("%q: %v", s, marks)
+		}
+	}
+	if marks, n := Hidden(strings.Repeat("\u200b", 250)); n != 250 || len(marks) != 100 || marks[99].At != 99 {
+		t.Error(n, len(marks))
+	}
+}
+
+// The log gets the kind of an error in coffer's own words.
+func TestCause(t *testing.T) {
+	for want, r := range map[string]response{
+		"":                    {},
+		"too_large":           {err: errTooLarge},
+		"timeout":             {err: &url.Error{Op: "Post", URL: "u", Err: context.DeadlineExceeded}},
+		"canceled":            {err: &url.Error{Op: "Post", URL: "u", Err: context.Canceled}},
+		"address_refused":     {err: fmt.Errorf("dial: %w", client.ErrBlocked)},
+		"name_not_resolved":   {err: &net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host"}}},
+		"certificate_refused": {err: &tls.CertificateVerificationError{Err: errors.New("unknown authority")}},
+		"not_connected":       {err: &net.OpError{Op: "dial", Err: errors.New("refused")}},
+		"connection_lost":     {err: io.ErrUnexpectedEOF, sent: true},
+		"malformed_response":  {err: errors.New("malformed HTTP response " + secret), sent: true},
+	} {
+		if got := r.cause(); got != want {
+			t.Errorf("%v: %q, want %q", r.err, got, want)
+		}
+	}
+}
+
 func TestCanonical(t *testing.T) {
 	a := builtin(t).Action("github.issues.list")
 	for _, s := range []string{`{"repository":"123","state":"all","page":2}`, ` { "page" : 2, "state":"\u0061ll", "repository": 123 } `} {
@@ -198,6 +259,7 @@ func TestStates(t *testing.T) {
 		{"missing", 404, "", ``, Failed, Failed, ReasonNotFound},
 		{"invalid", 422, "", ``, Failed, Failed, ReasonInvalid},
 		{"broken", 502, "", ``, Failed, Unknown, ReasonProvider},
+		{"timed out on the way", 408, "", ``, Failed, Unknown, ReasonProvider},
 	} {
 		e, calls := fake(t, func(w http.ResponseWriter, _ *http.Request) {
 			if name, value, ok := strings.Cut(tc.header, ": "); ok {
@@ -234,6 +296,14 @@ func TestStates(t *testing.T) {
 	}
 }
 
+func everyByte(format string) string {
+	var b strings.Builder
+	for _, c := range []byte(secret) {
+		fmt.Fprintf(&b, format, c)
+	}
+	return b.String()
+}
+
 // The credential does not come back in any returned field, in any of the
 // forms a service might write it.
 func TestSecretInResponse(t *testing.T) {
@@ -250,6 +320,12 @@ func TestSecretInResponse(t *testing.T) {
 		"base64 in a text":  b64([]byte("Bearer " + secret + " and more")),
 		"base64url":         base64.RawURLEncoding.EncodeToString([]byte("a" + secret + "zz")),
 		"base64 off by one": b64([]byte("ab" + secret)),
+		"lower query":       "x=100%&y=" + strings.ToLower(url.QueryEscape("+/=")) + strings.NewReplacer("+", "%2b", "/", "%2f", "=", "%3d").Replace(secret),
+		"all percent":       everyByte("%%%02x"),
+		"html":              html.EscapeString("<" + secret + ">"),
+		"html decimal":      everyByte("&#%d;"),
+		"html hex":          everyByte("&#x%x;"),
+		"html names":        strings.NewReplacer("+", "&plus;", "/", "&sol;", "=", "&equals;", "_", "&lowbar;").Replace(secret),
 	} {
 		body, _ := json.Marshal(map[string]any{"number": 1, "title": "fine", "body": text, "labels": []any{}})
 		e, _ := fake(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -392,8 +468,19 @@ returns = ["id", "owner.name"]
 thing = { in = "path", type = "id", scope = true }
 note = { in = "query", type = "string" }
 `
-	if _, err := Parse([]byte(good)); err != nil {
-		t.Fatal(err)
+	// Parameters for the cases that name them in the path.
+	const more = `
+[providers.p.params]
+part = { in = "path", type = "integer", within = "thing" }
+owner = { in = "path", type = "id" }
+loose = { in = "path", type = "integer" }
+nested = { in = "path", type = "id", within = "thing" }
+deeper = { in = "path", type = "id", within = "nested" }
+`
+	for _, path := range []string{"/things/{thing}", "/things/{thing}/parts/{part}", "/things/{thing}/x/{nested}/{part}"} {
+		if _, err := Parse([]byte(strings.Replace(good+more, "/things/{thing}", path, 1))); err != nil {
+			t.Fatal(path, err)
+		}
 	}
 	for _, tc := range [][2]string{
 		{`https://api.example.com`, `http://api.example.com`}, {`https://api.example.com`, `https://api.example.com/`}, {`https://api.example.com`, `https://u:p@api.example.com`},
@@ -402,6 +489,14 @@ note = { in = "query", type = "string" }
 		{`check = "/me"`, "check = \"/me\"\nheaders = { Authorization = \"x\" }"}, {`check = "/me"`, "check = \"/me\"\nheaders = { host = \"x\" }"},
 		{`/things/{thing}`, `/things/{thing}/../{thing}`}, {`/things/{thing}`, `/things/{thing}.json`}, {`/things/{thing}`, `/things/{other}`}, {`/things/{thing}`, `things/{thing}`},
 		{`/things/{thing}`, `/things`}, {`/things/{thing}`, `/things/{thing}?a=b`}, {`/things/{thing}`, `//evil.example/{thing}`},
+		// Every segment that varies is a scope or inside one before it.
+		{`/things/{thing}`, `/owners/{owner}/things/{thing}`},
+		{`/things/{thing}`, `/things/{thing}/parts/{loose}`}, {`/things/{thing}`, `/parts/{part}/things/{thing}`}, {`/things/{thing}`, `/things/{thing}/parts/{nested}/{deeper}`},
+		{`scope = true`, `scope = true, within = "thing"`}, {`scope = true`, `within = "thing"`}, {`note = { in = "query", type = "string" }`, `note = { in = "query", type = "string", within = "thing" }`},
+		// A query is easily overlooked by the provider.
+		{`note = { in = "query", type = "string" }`, `note = { in = "query", type = "id", scope = true, required = true }`},
+		{`check = "/me"`, "check = \"/me\"\nheaders = { X-HTTP-Method-Override = \"DELETE\" }"}, {`check = "/me"`, "check = \"/me\"\nheaders = { X-Forwarded-Host = \"x\" }"},
+		{`check = "/me"`, "check = \"/me\"\nheaders = { accept = \"x\" }"},
 		{`, scope = true`, ``}, {`scope = true`, `scoep = true`}, {`type = "id", scope`, `type = "string", scope`}, {`version = 1`, `version = 0`},
 		{`method = "GET"`, `method = "POST"`}, {`effect = "read"`, `effect = "write"`}, {`effect = "read"`, `effect = "none"`},
 		{`in = "query"`, `in = "header"`}, {`in = "query"`, `in = "body"`}, {`in = "query"`, `in = "path"`}, {`type = "string"`, `type = "json"`},
@@ -411,37 +506,44 @@ note = { in = "query", type = "string" }
 		if strings.Count(good, tc[0]) == 0 {
 			t.Fatalf("%q is not in the catalog", tc[0])
 		}
-		if _, err := Parse([]byte(strings.Replace(good, tc[0], tc[1], 1))); err == nil {
+		if _, err := Parse([]byte(strings.Replace(good+more, tc[0], tc[1], 1))); err == nil {
 			t.Errorf("%s: loaded", tc[1])
 		}
 	}
 }
 
 // Grants name an action's version and stop working when it changes. If this
-// fails, an action's reach changed: raise its version, then its digest here.
+// fails, what an action sends or returns changed: raise its version, then
+// its digest here.
 func TestVersions(t *testing.T) {
 	c := builtin(t)
 	want := map[string]string{}
 	for _, name := range c.Names() {
-		a := c.Action(name)
-		var b strings.Builder
-		fmt.Fprint(&b, a.Version, a.Effect, a.Method, c.Providers[a.Provider].Origin, a.Path)
-		for _, p := range a.Scopes() {
-			fmt.Fprint(&b, " ", p)
+		a, p := *c.Action(name), *c.Providers[c.Action(name).Provider]
+		// Everything but the words for people. What is added to a
+		// description later is covered from the start.
+		a.Title, a.Description, a.Params = "", "", maps.Clone(a.Params)
+		for name, param := range a.Params {
+			param.Description = ""
+			a.Params[name] = param
 		}
-		sum := sha256.Sum256([]byte(b.String()))
+		b, err := json.Marshal([]any{a, p.Origin, p.Auth, p.Headers})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(b)
 		want[name] = hex.EncodeToString(sum[:6])
 	}
 	got, _ := json.MarshalIndent(want, "", "  ")
 	const golden = `{
-  "github.issues.comment": "c1bbf783c9ad",
-  "github.issues.comments": "8acf88d142ad",
-  "github.issues.create": "e0fdd2e3c578",
-  "github.issues.get": "baf1b1557891",
-  "github.issues.list": "cccb663681ae",
-  "github.pulls.files": "98bec7e85b5d",
-  "github.pulls.get": "ecb892831d19",
-  "github.runs.list": "29d2d287907c"
+  "github.issues.comment": "315fcedb50e7",
+  "github.issues.comments": "f8b5f44ca9b8",
+  "github.issues.create": "33e36184985d",
+  "github.issues.get": "34485286b2d9",
+  "github.issues.list": "6a39288ed258",
+  "github.pulls.files": "1a7561328f9a",
+  "github.pulls.get": "9e1b1ae0d27f",
+  "github.runs.list": "6907ad910828"
 }`
 	if string(got) != golden {
 		t.Errorf("digests:\n%s", got)

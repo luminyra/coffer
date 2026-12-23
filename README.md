@@ -45,7 +45,7 @@ The answer has a `state`:
 | `pending` | Under way. |
 | `success` | Done. With a `reason`, it happened but its answer could not be returned. |
 | `failed` | It did not happen, or a read gave no result; `reason` says why. |
-| `unknown` | A write may or may not have happened. Coffer does not repeat it. |
+| `unknown` | A write may or may not have happened, such as after a timeout or an error of the provider. Coffer does not repeat it. |
 
 Coffer does not perform an invocation at the moment it is approved, because it keeps nobody's token: the repeated call proves that the agent is still the one the grant is for.
 
@@ -69,7 +69,11 @@ Managers are people whom Ward calls credential managers: `credential_admin` in t
 
 A grant names a machine or an agent account, one credential, one action, the repositories, and an end at most 90 days ahead. A repository is given as `owner/name`, which Coffer looks up with the credential and stores as its numeric ID, so that a repository that later takes the name is not covered. There is no "all repositories".
 
-An approval carries the `digest` of what the manager was shown. It covers the action and its version, the credential and every parameter.
+An approval carries the `digest` of what the manager was shown. It covers the action and its version, the credential and every parameter. An invocation whose parameters are no longer stored as they were asked for cannot be approved: its caller has to repeat the call first.
+
+Characters that only serve to hide text or to make it read differently, such as tag characters, line separators and bidirectional controls, are refused in parameters, and replaced with U+FFFD in the names of machines. Others that do not show are part of emoji and of some scripts. For those, `hidden` lists each text that has some, how many, and the position and code of the first 100. Whatever shows an invocation to a manager must point them out, show parameters as plain text without rendering Markdown or HTML, and show the `actor` ID beside the name, which whoever runs the machine may have chosen.
+
+A grant that lets its subject write without approval comes back with a `warning`: see [what Coffer does not prevent](#security).
 
 A registration, a grant and the lists behave as you would expect of an API: `Idempotency-Key` on the first two, `limit` and `cursor` on lists. Errors are `application/problem+json`.
 
@@ -117,6 +121,7 @@ Coffer trusts whoever deploys it, Ward, the keyring and the provider. It does no
 **Who may do what**
 
 - Coffer asks Ward twice about every invocation: who is calling, and, right before the claim, once more about the caller, the grantor and the approver. A machine that was disabled, a deleted key, a manager who lost the role: each counts for the next request. Nothing is cached. While Ward is unreachable, everything is refused.
+- A machine of an organization works only as long as the person who owns it is a member. Ward itself lets it go on, but whoever left may still hold its key. When its owner leaves, every use is refused at once; give the machine to another member, or make it the organization's own. A machine without an owner is not affected.
 - The claim checks the grant and the credential again under row locks, in the transaction that records it. A revocation either comes first and stops the claim, or comes after the request was already on its way.
 - An approval is void when it ran out, its grant ended or was replaced, the secret was rotated, or its approver is no longer a manager. The invocation then waits again.
 - What an agent may not use answers exactly like what does not exist. The refusal is audited for the tenant that owns the machine. Requests without a valid token are not audited, since anyone could fill the audit with them.
@@ -127,7 +132,7 @@ Coffer trusts whoever deploys it, Ward, the keyring and the provider. It does no
 
 - Only to the origin of the credential's provider, over TLS on port 443. Neither a grant, a parameter nor any API can change that. A parameter fills one path segment, a query value or a JSON field, and never a host, a header or a path of its own.
 - Connections to private, loopback, link-local and similar addresses are refused when they are made, which also stops DNS rebinding. Redirects are not followed. Proxies from the environment are not used.
-- A response is reduced to the described fields. If one of them holds the secret, as it is or in URL, hex or base64 form, the whole result is withheld. Errors of the provider come back as a short reason, never as text.
+- A response is reduced to the described fields. If one of them holds the secret, as it is or in URL, HTML, hex or base64 form, the whole result is withheld. This guards against a careless provider and is a best effort: a secret in other letter case, broken up by other characters or only in part is not recognized. Errors of the provider come back as a short reason, never as text, and the log gets only the kind of a failure, neither the error's text nor the URL.
 - Secrets are encrypted and bound to their tenant, credential, provider, kind and version. A ciphertext moved elsewhere does not open. Results are encrypted too.
 - Secrets have at least 16 characters, so that finding one in a response means something.
 
@@ -139,20 +144,24 @@ Coffer trusts whoever deploys it, Ward, the keyring and the provider. It does no
 
 **Audit**
 
-- A change and its audit event commit together. Each tenant's events form a hash chain. A daily job and `coffer verify-audit` check it and log its last hash. Keep that log elsewhere: whoever can write to the database can also build a new chain, and only a hash kept outside shows it.
+- A change and its audit event commit together. Each tenant's events form a hash chain. A daily job and `coffer verify-audit` check it and log its last hash. They notice an event that was changed, removed or added, and a tenant whose events are all gone.
+- The last hash is not signed. Whoever can write to the database can also build a new chain, delete a tenant's events together with the row of its last hash, or move that row's starting point. Only a hash kept outside shows it, so keep that log elsewhere.
 - The audit names repositories, digests and IDs. It holds no text from parameters or results.
 
 **What Coffer does not prevent**
 
 - An agent that may read a private repository and comment on a public one can carry content from one to the other. Use separate grants, and approvals for writes.
 - An issue may contain text that tries to steer the agent. Coffer says that results are data; it cannot judge them.
-- Parameters are stored readable, since approvers must read them, until COFFER_RETENTION_PARAMS is over.
+- What an agent writes appears as the owner of the credential. A bot or workflow of the repository that acts on comments, such as `/deploy` or `@dependabot merge`, may act on the agent's too, so a comment can cause what Coffer offers no action for. Use a GitHub account of its own with few rights, leave approval on for writes, and look for such commands when you approve.
+- Parameters are stored readable, since approvers must read them, until COFFER_RETENTION_PARAMS is over. For an invocation that waits or was approved, the time starts when its approval runs out.
+- Whoever can write to the database can use the credentials without the keyring, though not read them: they can turn a grant into one for another repository or without approval, and the check of the audit does not cover grants. Protect the database like the keyring.
+- Ward's tokens are for a whole app, not for Coffer alone. Another service of the app that receives a manager's or a machine's token can call Coffer with it until it expires, and with a manager's can make grants. Run only services you trust with that in the same app.
 - Whoever has both the database and the keyring has all secrets. Store and back them up apart.
 - Destroying a version removes it from the database, not from older backups, and does not revoke it at the provider.
 
 ## Adding an action
 
-Add a description to [github.toml](internal/action/github.toml), and a request to `TestBuiltinRequests`. Startup fails on a description that would leave its origin, has no scope or misspells a key. Raise an action's `version` whenever it can do something else than before: grants and approvals are for one version, and `TestVersions` fails until you do. Whoever writes a description decides where a secret goes, which is why no API does it.
+Add a description to [github.toml](internal/action/github.toml), and a request to `TestBuiltinRequests`. Startup fails on a description that would leave its origin, has no scope, sets a header that is not on the list in [catalog.go](internal/action/catalog.go) or misspells a key. Every parameter in a path is a scope, or names with `within` the scope before it in which the provider looks it up: check in the provider's documentation that it does. Raise an action's `version` whenever it sends or returns something else than before: grants and approvals are for one version, and `TestVersions` fails until you do. Whoever writes a description decides where a secret goes, which is why no API does it.
 
 ## How changes are applied
 

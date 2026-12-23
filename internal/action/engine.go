@@ -3,11 +3,13 @@ package action
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -107,7 +109,9 @@ func (e *Engine) Do(ctx context.Context, a *Action, params Params, secret string
 		out.State, out.Reason = Failed, ReasonUnreachable
 	case r.err != nil && r.status == 0:
 		out.State, out.Reason = Unknown, ReasonInterrupted
-	case r.status >= 500:
+	case r.status >= 500, r.status == http.StatusRequestTimeout:
+		// A proxy on the way may answer 408 for a request that the provider
+		// went on to perform.
 		out.State, out.Reason = Unknown, ReasonProvider
 	case r.status < 200 || r.status > 299:
 		out.State, out.Reason = Failed, refusal(r)
@@ -122,12 +126,43 @@ func (e *Engine) Do(ctx context.Context, a *Action, params Params, secret string
 		out.State = Failed
 	}
 	if out.Reason != "" {
-		// The error names the URL at most, and never the body, which may
-		// repeat the credential.
+		// An error of net/http quotes what it could not parse, which may
+		// repeat the credential, and the URL with its parameters. Only its
+		// kind is logged.
 		slog.WarnContext(ctx, "provider call without a result", slog.String("action", a.name), slog.String("state", string(out.State)),
-			slog.String("reason", out.Reason), slog.Int("status", r.status), slog.String("upstream_id", r.id), slog.Any("error", r.err))
+			slog.String("reason", out.Reason), slog.Int("status", r.status), slog.String("upstream_id", r.id), slog.String("cause", r.cause()))
 	}
 	return out
+}
+
+// cause names the kind of error that r ended with, in a word of coffer's
+// own; it is empty without an error.
+func (r response) cause() string {
+	var timeout net.Error
+	var name *net.DNSError
+	var op *net.OpError
+	var certificate *tls.CertificateVerificationError
+	switch {
+	case r.err == nil:
+		return ""
+	case errors.Is(r.err, errTooLarge):
+		return "too_large"
+	case errors.Is(r.err, context.Canceled):
+		return "canceled"
+	case errors.Is(r.err, context.DeadlineExceeded), errors.As(r.err, &timeout) && timeout.Timeout():
+		return "timeout"
+	case errors.Is(r.err, client.ErrBlocked):
+		return "address_refused"
+	case errors.As(r.err, &name):
+		return "name_not_resolved"
+	case errors.As(r.err, &certificate):
+		return "certificate_refused"
+	case !r.sent:
+		return "not_connected"
+	case errors.Is(r.err, io.EOF), errors.Is(r.err, io.ErrUnexpectedEOF), errors.As(r.err, &op):
+		return "connection_lost"
+	}
+	return "malformed_response"
 }
 
 // refusal says what a response that is not a success means.
@@ -144,6 +179,8 @@ func refusal(r response) string {
 		return ReasonNotFound
 	case r.status < 400:
 		return ReasonRedirected
+	case r.status == http.StatusRequestTimeout:
+		return ReasonProvider
 	}
 	return ReasonInvalid
 }

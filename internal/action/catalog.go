@@ -103,8 +103,15 @@ type Param struct {
 	Type        string `toml:"type"`
 	Description string `toml:"description"`
 	// Scope marks a parameter that a grant must confine to listed values.
-	Scope    bool `toml:"scope"`
-	Required bool `toml:"required"`
+	// It is in the path, where the provider cannot overlook it.
+	Scope bool `toml:"scope"`
+	// Within names the scope that a path parameter without one of its own
+	// belongs to: a segment before it, inside which the provider looks its
+	// value up, as it does an issue's number in a repository. Every path
+	// parameter is a scope or says this, since a grant would not confine it
+	// otherwise.
+	Within   string `toml:"within"`
+	Required bool   `toml:"required"`
 	// Min and Max bound an integer, and Max the bytes of a string.
 	Min    int64    `toml:"min"`
 	Max    int64    `toml:"max"`
@@ -187,8 +194,11 @@ var (
 	paramName    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 	fieldPath    = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`)
 	segment      = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
-	headerName   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*$`)
 )
+
+// headers are those that a description may set, spelled like this. Others
+// could change the method, the host or the account that a request is for.
+var headers = []string{"Accept", "X-GitHub-Api-Version"}
 
 // Parameters that every paged action has.
 var paging = map[string]Param{
@@ -215,12 +225,8 @@ func (c *Catalog) prepare() error {
 			bad("provider %s: check: %w", name, literalPath(p.Check))
 		}
 		for h := range p.Headers {
-			switch http.CanonicalHeaderKey(h) {
-			case "Authorization", "Cookie", "Host", "Proxy-Authorization", "Content-Length", "Transfer-Encoding", "Connection", "Idempotency-Key":
-				bad("provider %s: header %s is not for descriptions to set", name, h)
-			}
-			if !headerName.MatchString(h) {
-				bad("provider %s: bad header %q", name, h)
+			if !slices.Contains(headers, h) {
+				bad("provider %s: header %q is not one that descriptions may set", name, h)
 			}
 		}
 		p.origin = u
@@ -282,12 +288,14 @@ func (a *Action) prepare(c *Catalog) error {
 		}
 	}
 	inPath := map[string]int{}
+	var order []string
 	if !strings.HasPrefix(a.Path, "/") {
 		bad("a path starts with /")
 	}
 	for s := range strings.SplitSeq(strings.TrimPrefix(a.Path, "/"), "/") {
 		if name, ok := placeholder(s); ok {
 			inPath[name]++
+			order = append(order, name)
 			if _, own := a.Params[name]; !own && c.Providers[a.Provider] != nil {
 				if shared, ok := c.Providers[a.Provider].Params[name]; ok {
 					a.Params[name] = shared
@@ -314,6 +322,15 @@ func (a *Action) prepare(c *Catalog) error {
 	}
 	for name := range inPath {
 		bad("path parameter %s is not described", name)
+	}
+	for i, name := range order {
+		p := a.Params[name]
+		if p.Scope == (p.Within != "") {
+			bad("path parameter %s must either be a scope or say within which one it is", name)
+		}
+		if p.Within != "" && (!slices.Contains(order[:i], p.Within) || !a.Params[p.Within].Scope) {
+			bad("path parameter %s: %s is not a scope before it", name, p.Within)
+		}
 	}
 	// Without one, a grant would reach everything the credential does.
 	if !scoped {
@@ -399,6 +416,9 @@ func (p *Param) prepare(a *Action) error {
 	}
 	if p.Scope && (p.Type != "id" || !p.Required) {
 		return errors.New("a scope is a required id")
+	}
+	if (p.Scope || p.Within != "") && p.In != "path" {
+		return errors.New("only a path has scopes, and parameters within one")
 	}
 	if len(p.Values) > 0 && p.Type != "string" {
 		return errors.New("only a string has values")

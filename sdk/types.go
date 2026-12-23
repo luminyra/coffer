@@ -158,6 +158,7 @@ type Grant struct {
 	ID      string `json:"id"`
 	Subject string `json:"subject"`
 	// SubjectName is what the subject was called when the grant was made.
+	// Whoever runs the subject may have chosen it: see Invocation.Hidden.
 	SubjectName string `json:"subject_name,omitzero"`
 	// Grantor is the manager who made it. It works only as long as they are
 	// one.
@@ -172,6 +173,12 @@ type Grant struct {
 	ExpiresAt      time.Time               `json:"expires_at"`
 	RevokedAt      time.Time               `json:"revoked_at,omitzero"`
 	RevokedBy      string                  `json:"revoked_by,omitzero"`
+	// Warning says what to keep in mind about the grant: set for one that
+	// lets its subject write without approval.
+	Warning string `json:"warning,omitzero"`
+	// Hidden points out what SubjectName, under subject_name, has that does
+	// not show.
+	Hidden map[string]Hidden `json:"hidden,omitzero"`
 	// Live says that the grant is neither revoked nor expired, that its
 	// credential is active and that its action still has that version.
 	Live bool `json:"live"`
@@ -237,14 +244,40 @@ type Invocation struct {
 
 	// The rest is for managers.
 
-	Actor      string         `json:"actor,omitzero"`
-	ActorName  string         `json:"actor_name,omitzero"`
-	Grantor    string         `json:"grantor,omitzero"`
-	Grant      string         `json:"grant_id,omitzero"`
-	Params     jsontext.Value `json:"params,omitzero"`
-	Status     int            `json:"status,omitzero"`
-	UpstreamID string         `json:"upstream_id,omitzero"`
-	Review     *Review        `json:"review,omitzero"`
+	// Actor is the caller's ID, and ActorName what it was called. Whoever
+	// runs the caller may have chosen the name; only the ID identifies it.
+	Actor     string `json:"actor,omitzero"`
+	ActorName string `json:"actor_name,omitzero"`
+	Grantor   string `json:"grantor,omitzero"`
+	Grant     string `json:"grant_id,omitzero"`
+	// Params are the parameters as they are sent. Show them as plain text:
+	// rendered Markdown or HTML can hide a part of them.
+	Params jsontext.Value `json:"params,omitzero"`
+	// Hidden points out the characters in texts above that a reader may not
+	// see, so that they can be shown to whoever decides. Its keys are
+	// actor_name and params. with the name of a parameter.
+	Hidden     map[string]Hidden `json:"hidden,omitzero"`
+	Status     int               `json:"status,omitzero"`
+	UpstreamID string            `json:"upstream_id,omitzero"`
+	Review     *Review           `json:"review,omitzero"`
+}
+
+// Hidden lists the characters of a text that do not show, such as zero-width
+// ones, or that a font may lack. Emoji and some scripts need a few of them;
+// they can also carry a message that only a program reads.
+type Hidden struct {
+	// Count is how many there are, and Marks the first 100 of them.
+	Count int    `json:"count"`
+	Marks []Mark `json:"marks"`
+}
+
+// Mark is a character that a reader may not see.
+type Mark struct {
+	// At is its position, counted from 0 in Unicode characters, neither in
+	// bytes nor in the UTF-16 units of JavaScript strings.
+	At int `json:"at"`
+	// Code names the character, such as U+200B.
+	Code string `json:"code"`
 }
 
 // Approval is the decision an invocation waits for.

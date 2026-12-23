@@ -1,6 +1,7 @@
 # The GitHub actions. A change to what an action may do, that is its method,
-# path, scope or effect, needs a new version: grants name the version they
-# were made for, and stop working rather than take on a new meaning.
+# path, effect, parameters or the fields it returns, needs a new version:
+# grants name the version they were made for, and stop working rather than
+# take on a new meaning.
 #
 # Repositories are named by their numeric ID, which a rename or a new
 # repository under the old name does not change.
@@ -53,7 +54,7 @@ method = "GET"
 path = "/repositories/{repository}/issues/{number}"
 returns = ["number", "title", "body", "state", "state_reason", "labels.name", "user.login", "assignees.login", "milestone.title", "comments", "created_at", "updated_at", "closed_at", "html_url"]
 [actions."github.issues.get".params]
-number = { in = "path", type = "integer", min = 1, description = "Issue number" }
+number = { in = "path", within = "repository", type = "integer", min = 1, description = "Issue number" }
 
 [actions."github.issues.comments"]
 title = "Read an issue's comments"
@@ -67,7 +68,7 @@ list = true
 paged = true
 returns = ["id", "user.login", "author_association", "body", "created_at", "updated_at", "html_url"]
 [actions."github.issues.comments".params]
-number = { in = "path", type = "integer", min = 1, description = "Issue or pull request number" }
+number = { in = "path", within = "repository", type = "integer", min = 1, description = "Issue or pull request number" }
 
 [actions."github.issues.create"]
 title = "Open an issue"
@@ -92,7 +93,7 @@ method = "POST"
 path = "/repositories/{repository}/issues/{number}/comments"
 returns = ["id", "html_url", "created_at"]
 [actions."github.issues.comment".params]
-number = { in = "path", type = "integer", min = 1, description = "Issue or pull request number" }
+number = { in = "path", within = "repository", type = "integer", min = 1, description = "Issue or pull request number" }
 body = { in = "body", type = "text", required = true, max = 65536, description = "Text, in GitHub Markdown" }
 
 [actions."github.pulls.get"]
@@ -105,7 +106,7 @@ method = "GET"
 path = "/repositories/{repository}/pulls/{number}"
 returns = ["number", "title", "body", "state", "draft", "merged", "mergeable", "mergeable_state", "user.login", "head.ref", "head.sha", "base.ref", "base.sha", "additions", "deletions", "changed_files", "commits", "created_at", "updated_at", "merged_at", "html_url"]
 [actions."github.pulls.get".params]
-number = { in = "path", type = "integer", min = 1, description = "Pull request number" }
+number = { in = "path", within = "repository", type = "integer", min = 1, description = "Pull request number" }
 
 [actions."github.pulls.files"]
 title = "Read a pull request's changes"
@@ -119,7 +120,7 @@ list = true
 paged = true
 returns = ["filename", "previous_filename", "status", "additions", "deletions", "changes", "patch"]
 [actions."github.pulls.files".params]
-number = { in = "path", type = "integer", min = 1, description = "Pull request number" }
+number = { in = "path", within = "repository", type = "integer", min = 1, description = "Pull request number" }
 
 [actions."github.runs.list"]
 title = "List workflow runs"

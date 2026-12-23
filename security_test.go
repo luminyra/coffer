@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -176,6 +177,12 @@ func TestTakenAwayAtOnce(t *testing.T) {
 		},
 		"machine moved": func(w *world, _ coffersdk.Credential, _ coffersdk.Grant) {
 			w.people.change("robot", func(p *authz.Principal) { p.Org = "rival" })
+		},
+		"machine's owner left": func(w *world, _ coffersdk.Credential, _ coffersdk.Grant) {
+			w.people.change("carol", func(p *authz.Principal) { p.Org = "rival" })
+		},
+		"machine's owner is nobody": func(w *world, _ coffersdk.Credential, _ coffersdk.Grant) {
+			w.people.change("carol", func(p *authz.Principal) { p.App = "app2" })
 		},
 		"grantor lost the role": func(w *world, _ coffersdk.Credential, _ coffersdk.Grant) {
 			w.people.change("alice", func(p *authz.Principal) { p.Manager = false })
@@ -361,6 +368,19 @@ func TestApprovalVoid(t *testing.T) {
 			}
 		})
 	}
+	// The manager would approve what they cannot see, or were shown wrongly.
+	t.Run("nothing shown", func(t *testing.T) {
+		w, ctx := newWorld(t), t.Context()
+		w.grant("alice", "robot", w.register("alice", "main"), "github.issues.comment")
+		i := must(w.c.Invoke(ctx, "robot", "k", comment))(t)
+		for _, change := range []string{`params = params || '{"body":"harmless"}'`, "params = NULL"} {
+			w.exec("UPDATE invocations SET " + change)
+			if out, err := w.c.Approve(ctx, "bob", i.ID, i.Approval.Digest); !errors.Is(err, coffersdk.ErrConflict) || !strings.Contains(err.Error(), "parameters") {
+				t.Errorf("%s: %+v %v", change, out, err)
+			}
+		}
+		must(w.c.Deny(ctx, "bob", i.ID, "no"))(t)
+	})
 	t.Run("nothing to approve", func(t *testing.T) {
 		w, ctx := newWorld(t), t.Context()
 		c := w.register("alice", "main")
@@ -404,6 +424,7 @@ func TestWriteOnce(t *testing.T) {
 	for name, answer := range map[string]http.HandlerFunc{
 		"broken connection": func(w http.ResponseWriter, _ *http.Request) { c, _, _ := w.(http.Hijacker).Hijack(); c.Close() },
 		"server error":      func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(502) },
+		"proxy timed out":   func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(408) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, ctx := newWorld(t), t.Context()
@@ -476,6 +497,38 @@ func TestNothingLeaks(t *testing.T) {
 		t.Errorf("%+v %v", out, err)
 	}
 	keep(out, err)
+	// Answers that net/http cannot read, and quotes in its errors. The
+	// parameters in the request's URL are no one's business either.
+	labels := call(list.Action, `{"repository":"123","labels":"`+private+`"}`)
+	for i, raw := range []string{
+		"HTTP/1.1 " + secret + "\r\n\r\n",
+		"HTTP/1.1 200 OK\r\n" + secret + " no header\r\n\r\n",
+		secret + " is not HTTP\r\n\r\n",
+		"HTTP/1.1 302 Found\r\nLocation: https://evil.example/%zz" + secret + "\r\nContent-Length: 0\r\n\r\n",
+	} {
+		w.github.set(func(rw http.ResponseWriter, _ *http.Request) {
+			conn, _, _ := rw.(http.Hijacker).Hijack()
+			fmt.Fprint(conn, raw)
+			conn.Close()
+		})
+		before := strings.Count(log.String(), `"cause":"malformed_response"`)
+		out, err := w.c.Invoke(ctx, "robot", fmt.Sprint("raw-read-", i), labels)
+		if err != nil || out.State != "failed" || out.Reason != "interrupted" {
+			t.Errorf("%q: %+v %v", raw, out, err)
+		}
+		keep(out, err)
+		out, err = w.c.Invoke(ctx, "robot", fmt.Sprint("raw-write-", i), comment)
+		if err != nil || out.State != "unknown" || out.Reason != "interrupted" {
+			t.Errorf("%q: %+v %v", raw, out, err)
+		}
+		keep(out, err)
+		if n := strings.Count(log.String(), `"cause":"malformed_response"`) - before; n != 2 {
+			t.Errorf("%q: %d causes logged", raw, n)
+		}
+		keep(w.c.Test(ctx, "alice", c.ID, coffersdk.CredentialTest{}))
+	}
+	// The parameters are kept for managers, and nowhere else.
+	w.exec("UPDATE invocations SET params = NULL WHERE request_id LIKE 'raw-read-%'")
 	// A body that does not parse holds the secret; so does a wrong field.
 	for _, body := range []string{`{"name":"x","provider":"github","kind":"token","secret":"` + secret + `"`, `{"secret":"` + secret + `","` + secret + `":1}`, `{"secret":["` + secret + `"]}`,
 		`{"name":"` + secret + `","provider":"github","kind":"token","secret":"` + secret + `"}`, `{"name":"x","provider":"github","kind":"token","secret":"` + secret + ` "}`} {
@@ -636,6 +689,176 @@ func TestResultsAreTheCallers(t *testing.T) {
 	}
 }
 
+// The result of an earlier call is only for who may still make that call:
+// with this credential, in this repository.
+func TestResultsNeedTheGrant(t *testing.T) {
+	w, ctx := newWorld(t), t.Context()
+	c, other := w.register("alice", "main"), w.register("alice", "other")
+	g := w.grant("alice", "robot", c, "github.issues.list")
+	out := must(w.c.Invoke(ctx, "robot", "k", list))(t)
+	if seen := must(w.c.Invocation(ctx, "robot", out.ID))(t); seen.Result == nil {
+		t.Fatalf("%+v", seen)
+	}
+	must(w.c.Revoke(ctx, "alice", g.ID))(t)
+	for name, grant := range map[string]func(){
+		"another repository": func() {
+			w.grant("alice", "robot", c, "github.issues.list", func(r *coffersdk.GrantRequest) { r.Constraints["repository"] = []string{"9"} })
+		},
+		"another credential": func() { w.grant("alice", "robot", other, "github.issues.list") },
+		"another action":     func() { w.grant("alice", "robot", c, "github.issues.get") },
+	} {
+		grant()
+		if seen, err := w.c.Invocation(ctx, "robot", out.ID); !errors.Is(err, coffersdk.ErrDenied) {
+			t.Errorf("%s: %+v %v", name, seen, err)
+		}
+	}
+	w.grant("alice", "robot", c, "github.issues.list")
+	if seen := must(w.c.Invocation(ctx, "robot", out.ID))(t); seen.Result == nil {
+		t.Errorf("%+v", seen)
+	}
+}
+
+// A grant is for the version of the action that it was made for, also when
+// that changes while a call is under way, as with two versions of coffer on
+// one database.
+func TestGrantIsForOneVersion(t *testing.T) {
+	w, ctx := newWorld(t), t.Context()
+	c := w.register("alice", "main")
+	g := w.grant("alice", "robot", c, "github.issues.list")
+	w.grant("alice", "robot", c, "github.issues.comment")
+	waiting := must(w.c.Invoke(ctx, "robot", "w", comment))(t)
+	w.people.hook(func(n int) {
+		if n == 2 {
+			w.engine.Action("github.issues.list").Version = 2
+		}
+	})
+	if out, err := w.c.Invoke(ctx, "robot", "during", list); !errors.Is(err, coffersdk.ErrDenied) {
+		t.Errorf("%+v %v", out, err)
+	}
+	w.people.hook(nil)
+	if out, err := w.c.Invoke(ctx, "robot", "after", list); !errors.Is(err, coffersdk.ErrDenied) {
+		t.Errorf("%+v %v", out, err)
+	}
+	events := w.events(orgTenant)
+	if want := []string{"robot invocation.submit denied no_longer_in_force", "robot invocation.submit denied no_grant"}; !slices.Equal(events[len(events)-2:], want) {
+		t.Error(events)
+	}
+	if a := must(w.c.Actions(ctx, "robot"))(t); len(a) != 1 || a[0].Name != "github.issues.comment" {
+		t.Errorf("%+v", a)
+	}
+	for _, seen := range must(w.c.Grants(ctx, "alice", coffersdk.GrantFilter{}, coffersdk.Paging{}))(t).Items {
+		if seen.Live != (seen.ID != g.ID) {
+			t.Errorf("%+v", seen)
+		}
+	}
+	// What waits was asked for under the old version, too.
+	w.engine.Action("github.issues.comment").Version = 2
+	if _, err := w.c.Approve(ctx, "bob", waiting.ID, waiting.Approval.Digest); !errors.Is(err, coffersdk.ErrConflict) {
+		t.Error(err)
+	}
+	if sent := w.github.sent(); len(sent) != 0 {
+		t.Error(sent)
+	}
+}
+
+// A claim waits for a change of the credential that is under way, and then
+// goes by it: it neither uses a secret that was just replaced nor a
+// credential that was just disabled.
+func TestClaimWaitsForChanges(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change string
+		used   string
+	}{
+		"activated": {"UPDATE credentials SET current_version = 2 WHERE id = $1", newSecret},
+		"disabled":  {"UPDATE credentials SET disabled_at = now() WHERE id = $1", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, ctx := newWorld(t), t.Context()
+			c := w.register("alice", "main")
+			w.grant("alice", "robot", c, "github.issues.list")
+			must(w.c.Rotate(ctx, "alice", c.ID, coffersdk.Rotation{Expected: 1, Secret: newSecret}))(t)
+			used := make(chan string, 1)
+			w.github.set(func(rw http.ResponseWriter, r *http.Request) {
+				used <- strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				fmt.Fprint(rw, "[]")
+			})
+			tx, err := w.db.Pool().BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			var pid int
+			if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.ExecContext(ctx, tc.change, c.ID); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() {
+				_, err := w.c.Invoke(ctx, "robot", "k", list)
+				done <- err
+			}()
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+				if must(w.db.Get[bool](ctx, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE @pid = ANY (pg_blocking_pids(pid)))", args("pid", pid)))(t) {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the claim does not wait")
+				}
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			err = <-done
+			if tc.used == "" {
+				if !errors.Is(err, coffersdk.ErrDenied) || len(w.github.sent()) != 0 {
+					t.Error(err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := <-used; got != tc.used {
+				t.Error("the claim used the replaced secret")
+			}
+		})
+	}
+}
+
+// What does not show is pointed out to whoever decides, and a name cannot
+// pass for another.
+func TestHiddenText(t *testing.T) {
+	w, ctx := newWorld(t), t.Context()
+	c := w.register("alice", "main")
+	w.people.change("robot", func(p *authz.Principal) { p.Name = "good\u202etob\u200b" })
+	g := w.grant("alice", "robot", c, "github.issues.comment")
+	mark := func(at int, code string) coffersdk.Hidden {
+		return coffersdk.Hidden{Count: 1, Marks: []coffersdk.Mark{{At: at, Code: code}}}
+	}
+	if g.SubjectName != "good\ufffdtob\u200b" || !reflect.DeepEqual(g.Hidden, map[string]coffersdk.Hidden{"subject_name": {Count: 2, Marks: []coffersdk.Mark{{At: 4, Code: "U+FFFD"}, {At: 8, Code: "U+200B"}}}}) {
+		t.Errorf("%+v", g)
+	}
+	w.people.change("robot", func(p *authz.Principal) { p.Name = "robot" })
+	i := must(w.c.Invoke(ctx, "robot", "k", call(comment.Action, `{"repository":"123","number":7,"body":"héllo\u200bworld"}`)))(t)
+	if i.Hidden != nil {
+		t.Errorf("%+v", i)
+	}
+	shown := must(w.c.Approvals(ctx, "bob", coffersdk.Paging{}))(t).Items
+	if len(shown) != 1 || !reflect.DeepEqual(shown[0].Hidden, map[string]coffersdk.Hidden{"params.body": mark(5, "U+200B")}) {
+		t.Errorf("%+v", shown)
+	}
+	w.people.change("robot", func(p *authz.Principal) { p.Name = "ro\u2066bot" })
+	plain := must(w.c.Invoke(ctx, "robot", "k2", comment))(t)
+	if seen := must(w.c.Invocation(ctx, "bob", plain.ID))(t); seen.ActorName != "ro\ufffdbot" || !reflect.DeepEqual(seen.Hidden, map[string]coffersdk.Hidden{"actor_name": mark(2, "U+FFFD")}) {
+		t.Errorf("%+v", seen)
+	}
+	if _, err := w.c.Invoke(ctx, "robot", "k3", call(comment.Action, `{"repository":"123","number":7,"body":"a\udb40\udc41b"}`)); !errors.Is(err, coffersdk.ErrInvalid) || !strings.Contains(err.Error(), "U+E0041") {
+		t.Error(err)
+	}
+}
+
 // loose tells more than ward would.
 type loose struct{ answer authz.Principals }
 
@@ -658,6 +881,7 @@ func TestVouchChecksForItself(t *testing.T) {
 		"fine":                     {func(_, _ *authz.Principal) {}, 1, nil},
 		"caller is another":        {func(c, _ *authz.Principal) { c.ID = "n" }, 0, coffersdk.ErrDenied},
 		"caller in another tenant": {func(c, m *authz.Principal) { c.Org, m.Org = "rival", "rival" }, 0, coffersdk.ErrDenied},
+		"caller got an owner":      {func(c, _ *authz.Principal) { c.Owner = "o" }, 0, coffersdk.ErrDenied},
 		"caller inactive":          {func(c, _ *authz.Principal) { c.Active = false }, 0, coffersdk.ErrDenied},
 		"caller no longer agent":   {func(c, _ *authz.Principal) { c.Kind, c.Agent = "user", false }, 0, coffersdk.ErrDenied},
 		"grantor of elsewhere":     {func(_, m *authz.Principal) { m.Org = "rival" }, 0, nil},
@@ -671,6 +895,36 @@ func TestVouchChecksForItself(t *testing.T) {
 		kept, approved, err := s.vouch(t.Context(), c, permits, "a")
 		if len(kept) != tc.kept || approved != (tc.kept == 1) || !errors.Is(err, tc.err) {
 			t.Errorf("%s: %v %v %v", name, kept, approved, err)
+		}
+	}
+}
+
+// A machine is only as good as its owner: they are still a member of the
+// organization, and still the owner.
+func TestVouchAsksAboutTheOwner(t *testing.T) {
+	machine := authz.Principal{ID: "m", Kind: "machine", App: "app", Org: "org", Owner: "o", Active: true, Agent: true}
+	manager := authz.Principal{ID: "a", Kind: "user", App: "app", Org: "org", Active: true, Manager: true}
+	member := authz.Principal{ID: "o", Kind: "user", App: "app", Org: "org", Active: true}
+	for name, tc := range map[string]struct {
+		edit func(caller, owner *authz.Principal)
+		err  error
+	}{
+		"fine":             {func(_, _ *authz.Principal) {}, nil},
+		"not known":        {func(_, o *authz.Principal) { *o = authz.Principal{} }, coffersdk.ErrDenied},
+		"mislabeled":       {func(_, o *authz.Principal) { o.ID = "p" }, coffersdk.ErrDenied},
+		"in another org":   {func(_, o *authz.Principal) { o.Org = "rival" }, coffersdk.ErrDenied},
+		"in no org":        {func(_, o *authz.Principal) { o.Org = "" }, coffersdk.ErrDenied},
+		"disabled":         {func(_, o *authz.Principal) { o.Active = false }, coffersdk.ErrDenied},
+		"a machine":        {func(_, o *authz.Principal) { o.Kind = "machine" }, coffersdk.ErrDenied},
+		"no longer theirs": {func(c, _ *authz.Principal) { c.Owner = "p" }, coffersdk.ErrDenied},
+		"nobody's now":     {func(c, _ *authz.Principal) { c.Owner = "" }, coffersdk.ErrDenied},
+	} {
+		self, owner := machine, member
+		tc.edit(&self, &owner)
+		s := &Server{identity: loose{authz.Principals{Caller: self, Principals: map[string]authz.Principal{"a": manager, "o": owner}}}}
+		kept, _, err := s.vouch(t.Context(), caller{machine, "app/org/org", "token"}, []permit{{ID: "g", Grantor: "a"}}, "")
+		if !errors.Is(err, tc.err) || (len(kept) == 1) != (tc.err == nil) {
+			t.Errorf("%s: %v %v", name, kept, err)
 		}
 	}
 }

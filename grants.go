@@ -240,6 +240,9 @@ func (h revoke) Handle(ctx context.Context, in revokeGrant) (struct{}, error) {
 	return struct{}{}, nil
 }
 
+// unattended is the warning on a grant to write without approval.
+const unattended = "Nobody sees what the subject writes with this grant before it is sent. It is published as the owner of the credential, and what a bot or a workflow of the repository does on a comment or an issue, such as deploying or merging, happens too."
+
 type grantRow struct {
 	ID, Subject, SubjectName, Grantor string
 	Credential, CredentialName        string
@@ -261,7 +264,11 @@ const grantRows = `SELECT g.id::text, g.subject, g.subject_name, g.grantor, c.id
 
 func (s *Server) viewGrant(r grantRow) coffersdk.Grant {
 	a := s.engine.Action(r.Action)
-	return coffersdk.Grant{ID: r.ID, Subject: r.Subject, SubjectName: r.SubjectName, Grantor: r.Grantor, Credential: r.Credential,
+	name, warning := action.Legible(r.SubjectName), ""
+	if a != nil && a.Effect == action.Write && !r.Approval {
+		warning = unattended
+	}
+	return coffersdk.Grant{ID: r.ID, Subject: r.Subject, SubjectName: name, Hidden: hidden(map[string]string{"subject_name": name}), Warning: warning, Grantor: r.Grantor, Credential: r.Credential,
 		CredentialName: r.CredentialName, Action: r.Action, ActionVersion: r.ActionVersion, Constraints: r.Constraints.V, Approval: r.Approval,
 		CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, RevokedAt: r.RevokedAt.Time, RevokedBy: r.RevokedBy,
 		Live: r.Live && a != nil && a.Version == r.ActionVersion}

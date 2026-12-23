@@ -3,6 +3,7 @@ package coffer
 import (
 	"context"
 	"encoding/json/jsontext"
+	json "encoding/json/v2"
 	"net/url"
 	"time"
 
@@ -56,11 +57,21 @@ func (s *Server) viewInvocation(r invocationRow, manager bool) coffersdk.Invocat
 	if !manager {
 		return out
 	}
-	out.Actor, out.ActorName, out.Grantor, out.Grant = r.Actor, r.ActorName, r.Grantor, r.Grant
+	out.Actor, out.ActorName, out.Grantor, out.Grant = r.Actor, action.Legible(r.ActorName), r.Grantor, r.Grant
+	texts := map[string]string{"actor_name": out.ActorName}
 	out.Status, out.UpstreamID = r.Status, r.UpstreamID
 	if r.Params != "" {
 		out.Params = jsontext.Value(r.Params)
+		var params map[string]any
+		if json.Unmarshal(out.Params, &params) == nil {
+			for name, value := range params {
+				if text, ok := value.(string); ok {
+					texts["params."+name] = text
+				}
+			}
+		}
 	}
+	out.Hidden = hidden(texts)
 	if out.Approval != nil {
 		out.Approval.DecidedBy, out.Approval.DecidedAt = r.DecidedBy, r.DecidedAt.Time
 		out.Approval.Scope = map[string]coffersdk.ScopeValue{}
@@ -78,6 +89,27 @@ func (s *Server) viewInvocation(r invocationRow, manager bool) coffersdk.Invocat
 	}
 	if r.Finding != "" {
 		out.Review = &coffersdk.Review{Finding: r.Finding, Evidence: r.Evidence, Reviewer: r.Reviewer, ReviewedAt: r.ReviewedAt.Time}
+	}
+	return out
+}
+
+// hidden points out the characters in texts that a reader may not see. It
+// returns nil if there are none.
+func hidden(texts map[string]string) map[string]coffersdk.Hidden {
+	var out map[string]coffersdk.Hidden
+	for name, text := range texts {
+		marks, count := action.Hidden(text)
+		if count == 0 {
+			continue
+		}
+		h := coffersdk.Hidden{Count: count}
+		for _, m := range marks {
+			h.Marks = append(h.Marks, coffersdk.Mark(m))
+		}
+		if out == nil {
+			out = map[string]coffersdk.Hidden{}
+		}
+		out[name] = h
 	}
 	return out
 }

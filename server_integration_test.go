@@ -126,8 +126,11 @@ func TestGrants(t *testing.T) {
 	if again := must(w.c.Grant(ctx, "alice", "g", base))(t); again.ID != g.ID {
 		t.Error("granted twice")
 	}
-	if read := w.grant("alice", "both", c, "github.issues.list"); read.Approval {
-		t.Error("a read needs approval")
+	if read := w.grant("alice", "both", c, "github.issues.list"); read.Approval || read.Warning != "" || g.Warning != "" {
+		t.Error("a read needs approval, or a warning")
+	}
+	if free := w.grant("mallory", "spy", foreign, "github.issues.comment", approval(false)); free.Warning == "" {
+		t.Error("no warning about writing without approval")
 	}
 	changed := base
 	changed.ExpiresAt = base.ExpiresAt.Add(time.Minute)
@@ -327,6 +330,35 @@ func TestClean(t *testing.T) {
 	if seen := must(w.c.Invocation(ctx, "alice", out.ID))(t); seen.Params != nil || seen.State != "success" {
 		t.Errorf("%+v", seen)
 	}
+	// What a manager decides about stays as long as they can.
+	w.grant("alice", "robot", must(w.c.Credentials(ctx, "alice", coffersdk.Paging{}))(t).Items[0], "github.issues.comment")
+	waiting, approved := must(w.c.Invoke(ctx, "robot", "waiting", comment))(t), must(w.c.Invoke(ctx, "robot", "approved", comment))(t)
+	must(w.c.Approve(ctx, "bob", approved.ID, approved.Approval.Digest))(t)
+	w.exec("UPDATE invocations SET created_at = now() - interval '91 days'")
+	if r, p, err := w.Clean(ctx); r != 0 || p != 0 || err != nil {
+		t.Error(r, p, err)
+	}
+	for _, i := range []coffersdk.Invocation{waiting, approved} {
+		if seen := must(w.c.Invocation(ctx, "bob", i.ID))(t); seen.Params == nil || len(seen.Approval.Scope) != 1 {
+			t.Errorf("%+v", seen)
+		}
+	}
+	// Nobody asked again for as long as parameters are kept.
+	w.exec("UPDATE approvals SET expires_at = now() - interval '89 days'")
+	if _, p, err := w.Clean(ctx); p != 0 || err != nil {
+		t.Error(p, err)
+	}
+	w.exec("UPDATE approvals SET expires_at = now() - interval '91 days'")
+	if _, p, err := w.Clean(ctx); p != 2 || err != nil {
+		t.Error(p, err)
+	}
+	// The caller who asks again brings them again.
+	if again := must(w.c.Invoke(ctx, "robot", "waiting", comment))(t); again.ID != waiting.ID || again.State != "waiting" {
+		t.Errorf("%+v", again)
+	}
+	if seen := must(w.c.Invocation(ctx, "bob", waiting.ID))(t); seen.Params == nil {
+		t.Errorf("%+v", seen)
+	}
 	// The request ID is still taken.
 	if _, err := w.c.Invoke(ctx, "robot", "k", call(list.Action, `{"repository":"123","page":2}`)); !errors.Is(err, coffersdk.ErrConflict) {
 		t.Error(err)
@@ -343,6 +375,11 @@ func TestVerifyAudit(t *testing.T) {
 	for name, change := range map[string]string{
 		"edited":  "UPDATE wake_events SET actor_id = 'bob' WHERE action = 'grant.create'",
 		"removed": "DELETE FROM wake_events WHERE action = 'invocation.claim'",
+		"emptied": "DELETE FROM wake_events",
+		"forged": `INSERT INTO wake_events (id, stream, seq, occurred_at, recorded_at, actor_kind, actor_id, action, resource_type, outcome)
+  SELECT gen_random_uuid(), stream, 0, now(), now(), 'user', 'bob', 'grant.create', 'grant', 'success' FROM wake_events LIMIT 1`,
+		"forged for a new tenant": `INSERT INTO wake_events (id, stream, seq, occurred_at, recorded_at, actor_kind, actor_id, action, resource_type, outcome)
+  VALUES (gen_random_uuid(), 'app/org/new', 0, now(), now(), 'user', 'bob', 'grant.create', 'grant', 'success')`,
 	} {
 		w.exec("ALTER TABLE wake_events DISABLE TRIGGER USER")
 		w.exec("CREATE TABLE kept AS SELECT * FROM wake_events")

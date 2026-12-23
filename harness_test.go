@@ -99,7 +99,8 @@ func newPeople() *people {
 	user("carol", "app", "org", false, false)
 	// Has both roles, and may do only what an agent may.
 	user("both", "app", "org", true, true)
-	machine("robot", "app", "org", "")
+	// Carol owns robot; robot2 is the organization's own.
+	machine("robot", "app", "org", "carol")
 	machine("robot2", "app", "org", "")
 	user("mallory", "app", "rival", true, false)
 	machine("spy", "app", "rival", "")

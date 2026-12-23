@@ -113,7 +113,7 @@ func New(ctx context.Context, o Options) (*Server, error) {
 		return nil, err
 	}
 	// Chained, so that a change made around coffer shows in VerifyAudit.
-	audit, err := wake.New(store, wake.Options{Chain: true})
+	audit, err := wake.New(store, wake.Options{Chain: true, ChainOnly: true})
 	if err != nil {
 		return nil, err
 	}
