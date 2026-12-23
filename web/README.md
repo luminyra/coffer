@@ -42,6 +42,7 @@ The look, the shell, tables, forms and dialogs, and signing in at ward, switchin
 - `issuer` is ward's `issuer`.
 - `client_id` is the ID of the app in ward that the machines and their organizations belong to. Coffer sees only what is of the same app as the token.
 - `server` is where Coffer's API is reached: an address, whose Coffer lists the console's origin in `COFFER_CORS_ORIGINS`, or `/` for the console's own origin behind one reverse proxy that passes `/v1/` on. Coffer accepts origins with HTTPS, or HTTP on loopback.
+- `look_domain`, optional, is the domain above ward and the consoles of a deployment, such as `example.com`, and the same in all of them and in ward's configuration. What is picked in one console, the language, the theme color and the light or dark scheme, and the language or the scheme picked on ward's login page, are then [those of all](https://github.com/luminyra/theme/tree/main/console#one-look-in-all-of-a-deployments-consoles). Without it each console keeps its own.
 
 Where Coffer has an `[identity]` of the platform, use the reverse proxy: it calls Coffer with a certificate of its own, and `identity.client_certs` stays `"require"`. Browsers cannot reach such a Coffer directly, and `"optional"` would let whoever has a token in without a certificate: see [the console in Coffer's README](../README.md#the-web-console).
 
@@ -63,7 +64,7 @@ docker run -p 8080:80 -e WARD_ISSUER=https://auth.example.com -e COFFER_CONSOLE_
   -e COFFER_SERVER=https://coffer.example.com coffer-console
 ```
 
-The image writes `config.json` from the three variables at start and serves the console with the headers below. On another host, set them yourself:
+The image writes `config.json` from the three variables, all required, and the optional `LOOK_DOMAIN` at start and serves the console with the headers below. On another host, set them yourself:
 
 - `Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' https://auth.example.com https://coffer.example.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, with ward's and Coffer's origins in `connect-src`;
 - `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY`;
