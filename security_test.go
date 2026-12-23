@@ -674,3 +674,42 @@ func TestVouchChecksForItself(t *testing.T) {
 		}
 	}
 }
+
+// A caller that goes away does not leave the outcome open.
+func TestCallerGoesAway(t *testing.T) {
+	w := newWorld(t)
+	w.grant("alice", "robot", w.register("alice", "main"), "github.issues.comment", approval(false))
+	arrived, release := make(chan struct{}), make(chan struct{})
+	w.github.set(func(rw http.ResponseWriter, _ *http.Request) {
+		close(arrived)
+		<-release
+		fmt.Fprint(rw, `{"id":77}`)
+	})
+	ctx, leave := context.WithCancel(t.Context())
+	left := make(chan error, 1)
+	go func() {
+		_, err := w.c.Invoke(ctx, "robot", "k", comment)
+		left <- err
+	}()
+	<-arrived
+	if out := must(w.c.Invoke(t.Context(), "robot", "k", comment))(t); out.State != "pending" {
+		t.Errorf("%+v", out)
+	}
+	leave()
+	if err := <-left; err == nil {
+		t.Error("the caller stayed")
+	}
+	// Time for the server to notice.
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	var out coffersdk.Invocation
+	for range 100 {
+		if out = must(w.c.Invoke(t.Context(), "robot", "k", comment))(t); out.State != "pending" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if out.State != "success" || !strings.Contains(string(out.Result), "77") || len(w.github.sent()) != 1 {
+		t.Errorf("%+v", out)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -96,10 +97,8 @@ func (s scanner) found(v any) bool {
 	case json.Number:
 		return s.text(v.String())
 	case []any:
-		for _, e := range v {
-			if s.found(e) {
-				return true
-			}
+		if slices.ContainsFunc(v, s.found) {
+			return true
 		}
 	case map[string]any:
 		for name, e := range v {
