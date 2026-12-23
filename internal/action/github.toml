@@ -1,0 +1,138 @@
+# The GitHub actions. A change to what an action may do, that is its method,
+# path, scope or effect, needs a new version: grants name the version they
+# were made for, and stop working rather than take on a new meaning.
+#
+# Repositories are named by their numeric ID, which a rename or a new
+# repository under the old name does not change.
+
+[providers.github]
+title = "GitHub"
+origin = "https://api.github.com"
+auth = "bearer"
+request_id = "X-GitHub-Request-Id"
+check = "/rate_limit"
+[providers.github.headers]
+Accept = "application/vnd.github+json"
+X-GitHub-Api-Version = "2022-11-28"
+
+# The repository of every action. Grants name it as owner/name, and coffer
+# looks up its ID.
+[providers.github.params.repository]
+in = "path"
+type = "id"
+scope = true
+description = "Numeric repository ID"
+resolve = "/repos/{value}"
+resolve_pattern = '^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$'
+resolve_id = "id"
+resolve_label = "full_name"
+
+[actions."github.issues.list"]
+title = "List issues"
+description = "List a repository's issues, the newest first, without their bodies. Pull requests are left out, so a page may hold fewer entries than asked for: follow next_page until it is absent."
+provider = "github"
+version = 1
+effect = "read"
+method = "GET"
+path = "/repositories/{repository}/issues"
+list = true
+paged = true
+skip = "pull_request"
+returns = ["number", "title", "state", "state_reason", "labels.name", "user.login", "assignees.login", "comments", "created_at", "updated_at", "html_url"]
+[actions."github.issues.list".params]
+state = { in = "query", type = "string", values = ["open", "closed", "all"], description = "Which issues; open unless set" }
+labels = { in = "query", type = "string", max = 500, description = "Label names, separated by commas, that an issue must all have" }
+
+[actions."github.issues.get"]
+title = "Read an issue"
+description = "Read one issue of a repository with its body."
+provider = "github"
+version = 1
+effect = "read"
+method = "GET"
+path = "/repositories/{repository}/issues/{number}"
+returns = ["number", "title", "body", "state", "state_reason", "labels.name", "user.login", "assignees.login", "milestone.title", "comments", "created_at", "updated_at", "closed_at", "html_url"]
+[actions."github.issues.get".params]
+number = { in = "path", type = "integer", min = 1, description = "Issue number" }
+
+[actions."github.issues.comments"]
+title = "Read an issue's comments"
+description = "List the comments of an issue or pull request, the oldest first. Follow next_page until it is absent."
+provider = "github"
+version = 1
+effect = "read"
+method = "GET"
+path = "/repositories/{repository}/issues/{number}/comments"
+list = true
+paged = true
+returns = ["id", "user.login", "author_association", "body", "created_at", "updated_at", "html_url"]
+[actions."github.issues.comments".params]
+number = { in = "path", type = "integer", min = 1, description = "Issue or pull request number" }
+
+[actions."github.issues.create"]
+title = "Open an issue"
+description = "Open an issue in a repository. Everybody who can read the repository sees it."
+provider = "github"
+version = 1
+effect = "write"
+method = "POST"
+path = "/repositories/{repository}/issues"
+returns = ["number", "html_url", "created_at"]
+[actions."github.issues.create".params]
+title = { in = "body", type = "string", required = true, max = 256, description = "Title" }
+body = { in = "body", type = "text", max = 65536, description = "Text, in GitHub Markdown" }
+
+[actions."github.issues.comment"]
+title = "Comment on an issue"
+description = "Comment on an issue or pull request. Everybody who can read the repository sees it."
+provider = "github"
+version = 1
+effect = "write"
+method = "POST"
+path = "/repositories/{repository}/issues/{number}/comments"
+returns = ["id", "html_url", "created_at"]
+[actions."github.issues.comment".params]
+number = { in = "path", type = "integer", min = 1, description = "Issue or pull request number" }
+body = { in = "body", type = "text", required = true, max = 65536, description = "Text, in GitHub Markdown" }
+
+[actions."github.pulls.get"]
+title = "Read a pull request"
+description = "Read one pull request of a repository: its text, branches, size and whether it merges."
+provider = "github"
+version = 1
+effect = "read"
+method = "GET"
+path = "/repositories/{repository}/pulls/{number}"
+returns = ["number", "title", "body", "state", "draft", "merged", "mergeable", "mergeable_state", "user.login", "head.ref", "head.sha", "base.ref", "base.sha", "additions", "deletions", "changed_files", "commits", "created_at", "updated_at", "merged_at", "html_url"]
+[actions."github.pulls.get".params]
+number = { in = "path", type = "integer", min = 1, description = "Pull request number" }
+
+[actions."github.pulls.files"]
+title = "Read a pull request's changes"
+description = "List the files a pull request changes, with their patches. If the answer is too large, ask for fewer per page. Follow next_page until it is absent."
+provider = "github"
+version = 1
+effect = "read"
+method = "GET"
+path = "/repositories/{repository}/pulls/{number}/files"
+list = true
+paged = true
+returns = ["filename", "previous_filename", "status", "additions", "deletions", "changes", "patch"]
+[actions."github.pulls.files".params]
+number = { in = "path", type = "integer", min = 1, description = "Pull request number" }
+
+[actions."github.runs.list"]
+title = "List workflow runs"
+description = "List a repository's GitHub Actions runs, the newest first. Follow next_page until it is absent."
+provider = "github"
+version = 1
+effect = "read"
+method = "GET"
+path = "/repositories/{repository}/actions/runs"
+list = true
+items = "workflow_runs"
+paged = true
+returns = ["id", "name", "display_title", "event", "status", "conclusion", "head_branch", "head_sha", "run_number", "run_attempt", "created_at", "updated_at", "html_url"]
+[actions."github.runs.list".params]
+branch = { in = "query", type = "string", max = 255, description = "Only runs of this branch" }
+status = { in = "query", type = "string", values = ["queued", "in_progress", "completed", "success", "failure", "cancelled", "timed_out"], description = "Only runs with this status or conclusion" }
