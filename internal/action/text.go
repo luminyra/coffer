@@ -35,23 +35,30 @@ func misleads(r rune) bool {
 		unicode.In(r, unicode.Bidi_Control, refused)
 }
 
-// blank are the characters that show as nothing without being formatting.
+// blank are the characters that show as nothing, or as a space, without
+// being formatting. The spaces of unicode.Zs are listed apart.
 var blank = &unicode.RangeTable{R16: []unicode.Range16{
 	{Lo: 0x034f, Hi: 0x034f, Stride: 1}, // combining grapheme joiner
 	{Lo: 0x115f, Hi: 0x1160, Stride: 1}, // Hangul fillers
 	{Lo: 0x17b4, Hi: 0x17b5, Stride: 1}, // Khmer inherent vowels
 	{Lo: 0x2800, Hi: 0x2800, Stride: 1}, // empty Braille pattern
+	{Lo: 0x2d7f, Hi: 0x2d7f, Stride: 1}, // Tifinagh consonant joiner
 	{Lo: 0x3164, Hi: 0x3164, Stride: 1}, // Hangul filler
 	{Lo: 0xffa0, Hi: 0xffa0, Stride: 1}, // half-width Hangul filler
+	{Lo: 0xfffc, Hi: 0xfffc, Stride: 1}, // stands for an object
+}, R32: []unicode.Range32{
+	{Lo: 0x16fe4, Hi: 0x16fe4, Stride: 1}, // Khitan filler
+	{Lo: 0x1d159, Hi: 0x1d159, Stride: 1}, // musical null notehead
 }}
 
 // hides reports whether a reader may not see that r is there: it is
-// invisible, or no font needs to have it.
+// invisible, no font needs to have it, or it is a space other than the
+// usual one.
 func hides(r rune) bool {
-	if r == '\n' || r == '\t' || r == '\r' {
+	if r == ' ' || r == '\n' || r == '\t' || r == '\r' {
 		return false
 	}
-	return misleads(r) || unicode.In(r, unicode.Cf, unicode.Variation_Selector, blank) ||
+	return misleads(r) || unicode.In(r, unicode.Cf, unicode.Zs, unicode.Variation_Selector, blank) ||
 		!unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S, unicode.Z)
 }
 

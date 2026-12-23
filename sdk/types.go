@@ -263,7 +263,8 @@ type Invocation struct {
 }
 
 // Hidden lists the characters of a text that do not show, such as zero-width
-// ones, or that a font may lack. Emoji and some scripts need a few of them;
+// ones and unusual spaces, or that a font may lack. Emoji and some scripts
+// need a few of them, as Chinese does the wide space;
 // they can also carry a message that only a program reads.
 type Hidden struct {
 	// Count is how many there are, and Marks the first 100 of them.

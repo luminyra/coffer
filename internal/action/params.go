@@ -107,8 +107,10 @@ func (p Param) bind(raw jsontext.Value) (any, error) {
 	if len(p.Values) > 0 && !slices.Contains(p.Values, s) {
 		return nil, fmt.Errorf("must be one of %s", strings.Join(p.Values, ", "))
 	}
-	for _, r := range s {
-		if p.Type == "text" && (r == '\n' || r == '\t' || r == '\r') {
+	for i, r := range s {
+		// A carriage return ends a line only before a line feed. Alone it
+		// may overwrite the line where it is shown.
+		if p.Type == "text" && (r == '\n' || r == '\t' || r == '\r' && strings.HasPrefix(s[i+1:], "\n")) {
 			continue
 		}
 		// It would mislead whoever approves the call.

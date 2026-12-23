@@ -160,7 +160,8 @@ func TestHidden(t *testing.T) {
 			t.Errorf("U+%04X is allowed", r)
 		}
 	}
-	for _, r := range []rune{0xad, 0x034f, 0x115f, 0x1160, 0x17b4, 0x180b, 0x180e, 0x200b, 0x200c, 0x200d, 0x2060, 0x2061, 0x2064, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xffa0, 0xe000, 0xe0100, 0xe01ef, 0x1d173, 0x0378} {
+	for _, r := range []rune{0xad, 0x034f, 0x115f, 0x1160, 0x17b4, 0x180b, 0x180e, 0x200b, 0x200c, 0x200d, 0x2060, 0x2061, 0x2064, 0x2800, 0x3164, 0xfe00, 0xfe0f, 0xffa0, 0xe000, 0xe0100, 0xe01ef, 0x1d173, 0x0378,
+		0x2d7f, 0x16fe4, 0x1d159, 0xfffc, 0xa0, 0x1680, 0x2003, 0x200a, 0x202f, 0x205f, 0x3000} {
 		s := "é" + string(r) + "b"
 		if err := bind(s); err != nil || Legible(s) != s || !OneLine(s) {
 			t.Errorf("U+%04X is refused: %v", r, err)
@@ -169,9 +170,14 @@ func TestHidden(t *testing.T) {
 			t.Errorf("U+%04X: %v %d", r, marks, n)
 		}
 	}
-	for _, s := range []string{"plain\n\tline\r\n", "中文，全角　空格", "עברית and العربية", "नमस्ते e\u0301", "😀 → ½ €", "a\u00a0b"} {
+	for _, s := range []string{"plain\n\tline\r\n", "中文，标点。", "עברית and العربية", "नमस्ते e\u0301", "😀 → ½ €"} {
 		if marks, n := Hidden(s); bind(s) != nil || n != 0 || marks != nil {
 			t.Errorf("%q: %v", s, marks)
+		}
+	}
+	for _, s := range []string{"a\rb", "a\r", "a\r\r\nb"} {
+		if bind(s) == nil {
+			t.Errorf("%q is allowed", s)
 		}
 	}
 	if marks, n := Hidden(strings.Repeat("\u200b", 250)); n != 250 || len(marks) != 100 || marks[99].At != 99 {
@@ -485,6 +491,10 @@ deeper = { in = "path", type = "id", within = "nested" }
 	for _, tc := range [][2]string{
 		{`https://api.example.com`, `http://api.example.com`}, {`https://api.example.com`, `https://api.example.com/`}, {`https://api.example.com`, `https://u:p@api.example.com`},
 		{`https://api.example.com`, `https://api.example.com?x`}, {`https://api.example.com`, `https://`}, {`https://api.example.com`, `https://API.example.com:443/x`},
+		{`https://api.example.com`, `https://127.0.0.1`}, {`https://api.example.com`, `https://10.0.0.1`}, {`https://api.example.com`, `https://127.1`}, {`https://api.example.com`, `https://2130706433`},
+		{`https://api.example.com`, `https://0x7f.0x1`}, {`https://api.example.com`, `https://[::1]`}, {`https://api.example.com`, `https://8.8.8.8`}, {`https://api.example.com`, `https://localhost`},
+		{`https://api.example.com`, `https://api.localhost`}, {`https://api.example.com`, `https://vault.internal`}, {`https://api.example.com`, `https://nas.local`}, {`https://api.example.com`, `https://api.example.com:8443`},
+		{`https://api.example.com`, `https://api.example.com:443`}, {`https://api.example.com`, `https://API.example.com`}, {`https://api.example.com`, `https://api.example.com.`},
 		{`auth = "bearer"`, `auth = "none"`}, {`check = "/me"`, `check = "me"`}, {`check = "/me"`, `check = "/../me"`},
 		{`check = "/me"`, "check = \"/me\"\nheaders = { Authorization = \"x\" }"}, {`check = "/me"`, "check = \"/me\"\nheaders = { host = \"x\" }"},
 		{`/things/{thing}`, `/things/{thing}/../{thing}`}, {`/things/{thing}`, `/things/{thing}.json`}, {`/things/{thing}`, `/things/{other}`}, {`/things/{thing}`, `things/{thing}`},

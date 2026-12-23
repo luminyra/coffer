@@ -43,7 +43,7 @@ type Catalog struct {
 }
 
 // Provider is a service that credentials belong to. Its origin is the only
-// place its credentials are ever sent.
+// place its credentials are ever sent: https and a public host name.
 type Provider struct {
 	Title  string `toml:"title"`
 	Origin string `toml:"origin"`
@@ -193,7 +193,10 @@ var (
 	providerName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	paramName    = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 	fieldPath    = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`)
-	segment      = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+	// A last label that begins with a letter rules out every way to write
+	// an IPv4 address.
+	hostName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$`)
+	segment  = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 )
 
 // headers are those that a description may set, spelled like this. Others
@@ -219,6 +222,8 @@ func (c *Catalog) prepare() error {
 			bad("provider %q: bad name", name)
 		case err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || u.String() != p.Origin:
 			bad("provider %s: the origin must be https and a host", name)
+		case !publicHost(u.Host):
+			bad("provider %s: the origin must be a public host name in lower case, without a port", name)
 		case p.Auth != "bearer":
 			bad("provider %s: unknown auth %q", name, p.Auth)
 		case literalPath(p.Check) != nil:
@@ -241,6 +246,19 @@ func (c *Catalog) prepare() error {
 		bad("no actions")
 	}
 	return errors.Join(problems...)
+}
+
+// publicHost reports whether host is a name that can be a public service's.
+// The engine refuses other addresses and ports when it connects, and also
+// checks what the name resolves to; this tells whoever writes a description
+// sooner.
+func publicHost(host string) bool {
+	if !hostName.MatchString(host) {
+		return false
+	}
+	return !slices.ContainsFunc([]string{".localhost", ".localdomain", ".local", ".internal", ".intranet", ".lan", ".home", ".corp", ".private", ".home.arpa"}, func(zone string) bool {
+		return strings.HasSuffix(host, zone)
+	})
 }
 
 func literalPath(path string) error {

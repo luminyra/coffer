@@ -8,6 +8,22 @@ Coffer lets an AI agent act on an outside service, such as GitHub, with a creden
 
 [Ward](https://github.com/luminyra/ward) says who is calling. Coffer decides what they may do.
 
+```mermaid
+flowchart LR
+  Agent["Agent, with a machine's token"] -->|"/mcp or /v1/invocations"| Check
+  Manager["Manager, with their own token"] -->|"credentials, grants, approvals"| API["Management API"]
+  subgraph Coffer
+    API
+    Check["Who asks, grant, approval"] --> Claim["Claim: check again, record once"]
+    Claim --> Engine["Engine: decrypt, send, keep the described fields"]
+  end
+  API & Check & Claim -->|"who is this? /v1/authz/"| Ward
+  API & Check & Claim & Engine <--> DB[("PostgreSQL: secrets and results encrypted, grants, invocations, audit")]
+  Engine -->|"one HTTPS request with the secret"| Provider["Origin of the provider, api.github.com"]
+```
+
+The answer goes back to the agent without the secret. Grants and approvals are Coffer's own; Ward keeps neither.
+
 ## What an agent can do
 
 Actions are descriptions compiled into Coffer ([github.toml](internal/action/github.toml)): a fixed origin, a method, a path with typed parameters, and the fields to return.
@@ -71,7 +87,7 @@ A grant names a machine or an agent account, one credential, one action, the rep
 
 An approval carries the `digest` of what the manager was shown. It covers the action and its version, the credential and every parameter. An invocation whose parameters are no longer stored as they were asked for cannot be approved: its caller has to repeat the call first.
 
-Characters that only serve to hide text or to make it read differently, such as tag characters, line separators and bidirectional controls, are refused in parameters, and replaced with U+FFFD in the names of machines. Others that do not show are part of emoji and of some scripts. For those, `hidden` lists each text that has some, how many, and the position and code of the first 100. Whatever shows an invocation to a manager must point them out, show parameters as plain text without rendering Markdown or HTML, and show the `actor` ID beside the name, which whoever runs the machine may have chosen.
+Characters that only serve to hide text or to make it read differently, such as tag characters, line separators, bidirectional controls and a carriage return without a line feed, are refused in parameters, and replaced with U+FFFD in the names of machines. Others that do not show, or show as a space other than the usual one, are part of emoji and of some scripts. For those, `hidden` lists each text that has some, how many, and the position and code of the first 100. Whatever shows an invocation to a manager must point them out, show parameters as plain text without rendering Markdown or HTML, and show the `actor` ID beside the name, which whoever runs the machine may have chosen.
 
 A grant that lets its subject write without approval comes back with a `warning`: see [what Coffer does not prevent](#security).
 
@@ -87,7 +103,9 @@ sh integration.sh
 
 The script starts a disposable PostgreSQL and removes it on exit. The tests use a fake GitHub, fake people and, in `TestWithWard`, Ward's own handler and schema. They need no credentials and make no outside request.
 
-<p align="center"><a href="https://images.luminyra.dev/luminyra/github/coffer/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/coffer/demo.webp" alt="A Ward grant allows listing issues in repository 123. Asking for 124 makes no upstream call. The mock for 123 returns issue 2 and pull request 3. Only open issue 2, titled first, reaches the agent." width="760"></a></p>
+<p align="center"><a href="https://images.luminyra.dev/luminyra/github/coffer/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/coffer/demo.webp" alt="A grant allows listing issues in repository 123. Asking for 124 makes no upstream call. The mock for 123 returns issue 2 and pull request 3. Only open issue 2, titled first, reaches the agent." width="760"></a></p>
+
+The picture is from an earlier version, in which Ward kept the grants. They are now made in Coffer; the rest is as shown.
 
 ## Start the service
 
@@ -132,6 +150,7 @@ Coffer trusts whoever deploys it, Ward, the keyring and the provider. It does no
 
 - Only to the origin of the credential's provider, over TLS on port 443. Neither a grant, a parameter nor any API can change that. A parameter fills one path segment, a query value or a JSON field, and never a host, a header or a path of its own.
 - Connections to private, loopback, link-local and similar addresses are refused when they are made, which also stops DNS rebinding. Redirects are not followed. Proxies from the environment are not used.
+- Every request has a connection of its own. Go logs what a server sends on an idle connection, and a provider could send the secret back there.
 - A response is reduced to the described fields. If one of them holds the secret, as it is or in URL, HTML, hex or base64 form, the whole result is withheld. This guards against a careless provider and is a best effort: a secret in other letter case, broken up by other characters or only in part is not recognized. Errors of the provider come back as a short reason, never as text, and the log gets only the kind of a failure, neither the error's text nor the URL.
 - Secrets are encrypted and bound to their tenant, credential, provider, kind and version. A ciphertext moved elsewhere does not open. Results are encrypted too.
 - Secrets have at least 16 characters, so that finding one in a response means something.
@@ -161,7 +180,7 @@ Coffer trusts whoever deploys it, Ward, the keyring and the provider. It does no
 
 ## Adding an action
 
-Add a description to [github.toml](internal/action/github.toml), and a request to `TestBuiltinRequests`. Startup fails on a description that would leave its origin, has no scope, sets a header that is not on the list in [catalog.go](internal/action/catalog.go) or misspells a key. Every parameter in a path is a scope, or names with `within` the scope before it in which the provider looks it up: check in the provider's documentation that it does. Raise an action's `version` whenever it sends or returns something else than before: grants and approvals are for one version, and `TestVersions` fails until you do. Whoever writes a description decides where a secret goes, which is why no API does it.
+Add a description to [github.toml](internal/action/github.toml), and a request to `TestBuiltinRequests`. Startup fails on a description whose origin is not https with a public host name, that would leave its origin, has no scope, sets a header that is not on the list in [catalog.go](internal/action/catalog.go) or misspells a key. Every parameter in a path is a scope, or names with `within` the scope before it in which the provider looks it up: check in the provider's documentation that it does. Raise an action's `version` whenever it sends or returns something else than before: grants and approvals are for one version, and `TestVersions` fails until you do. Whoever writes a description decides where a secret goes, which is why no API does it.
 
 ## How changes are applied
 

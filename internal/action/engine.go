@@ -77,6 +77,20 @@ type Engine struct {
 	http *http.Client
 }
 
+// NewTransport returns the settings of the connections to providers, without
+// the guard that NewEngine adds.
+func NewTransport() *http.Transport {
+	return &http.Transport{
+		TLSHandshakeTimeout: callTimeout, MaxResponseHeaderBytes: 64 << 10, ForceAttemptHTTP2: true,
+		// Keep this, although it costs a handshake per request. When an idle
+		// HTTP/1.1 connection receives more than the response announced,
+		// net/http writes the start of it to the standard log, whatever this
+		// package does with errors. A provider or a proxy that repeats the
+		// request there would put the credential in the log.
+		DisableKeepAlives: true,
+	}
+}
+
 // NewEngine returns the engine of c. Its client connects only to public
 // addresses, checked when it connects, and only to port 443; it follows no
 // redirect, which could carry the credential elsewhere, and uses no proxy
@@ -87,10 +101,7 @@ func NewEngine(c *Catalog, transport http.RoundTripper) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	hc := guard.Client(&http.Transport{
-		TLSHandshakeTimeout: callTimeout, IdleConnTimeout: time.Minute, MaxIdleConnsPerHost: 8,
-		MaxResponseHeaderBytes: 64 << 10, ForceAttemptHTTP2: true,
-	})
+	hc := guard.Client(NewTransport())
 	if transport != nil {
 		hc.Transport = transport
 	}

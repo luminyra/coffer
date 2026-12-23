@@ -10,9 +10,12 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
+	stdlog "log"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -527,6 +530,48 @@ func TestNothingLeaks(t *testing.T) {
 		}
 		keep(w.c.Test(ctx, "alice", c.ID, coffersdk.CredentialTest{}))
 	}
+	// Answers that net/http reads, followed by more than they announced. It
+	// would quote that in a log line of its own if it kept the connection.
+	for i, raw := range []string{
+		"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]",
+		"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n[]\r\n0\r\n\r\n",
+		"HTTP/1.1 204 No Content\r\n\r\n",
+		"HTTP/1.1 302 Found\r\nLocation: https://evil.example/\r\nContent-Length: 0\r\n\r\n",
+		"HTTP/1.1 304 Not Modified\r\n\r\n",
+		"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n",
+	} {
+		for _, late := range []time.Duration{0, 20 * time.Millisecond} {
+			closed := make(chan error, 1)
+			w.github.set(func(rw http.ResponseWriter, r *http.Request) {
+				conn, _, _ := rw.(http.Hijacker).Hijack()
+				defer conn.Close()
+				more := r.Header.Get("Authorization") + " and more\r\n"
+				if late == 0 {
+					fmt.Fprint(conn, raw+more)
+				} else {
+					fmt.Fprint(conn, raw)
+					time.Sleep(late)
+					fmt.Fprint(conn, more)
+				}
+				// The client is done with the connection, and with
+				// logging about it, once it closes it.
+				conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+				_, err := io.Copy(io.Discard, conn)
+				closed <- err
+			})
+			for kind, call := range map[string]coffersdk.Call{"read": list, "write": comment} {
+				keep(w.c.Invoke(ctx, "robot", fmt.Sprintf("more-%s-%d-%d", kind, i, late), call))
+				select {
+				case err := <-closed:
+					if errors.Is(err, os.ErrDeadlineExceeded) {
+						t.Errorf("%q: the connection stays open", raw)
+					}
+				case <-time.After(15 * time.Second):
+					t.Fatalf("%q: no request", raw)
+				}
+			}
+		}
+	}
 	// The parameters are kept for managers, and nowhere else.
 	w.exec("UPDATE invocations SET params = NULL WHERE request_id LIKE 'raw-read-%'")
 	// A body that does not parse holds the secret; so does a wrong field.
@@ -548,7 +593,9 @@ func TestNothingLeaks(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(log.String(), "invocations.Submit") {
+	// The log of the standard library, net/http's own, is captured too.
+	stdlog.Print("from the standard log")
+	if !strings.Contains(log.String(), "from the standard log") || !strings.Contains(log.String(), "invocations.Submit") {
 		t.Error("no log was captured")
 	}
 	// The comment's text is for the approver, and not for the audit.

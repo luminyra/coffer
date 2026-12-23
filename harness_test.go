@@ -18,6 +18,7 @@ import (
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/cask/casktest"
+	"github.com/luminyra/coffer/internal/action"
 	coffersdk "github.com/luminyra/coffer/sdk"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/wake"
@@ -119,10 +120,12 @@ type github struct {
 	requests []string
 	answer   http.HandlerFunc
 	server   *httptest.Server
+	// transport has the settings of a running coffer's.
+	transport *http.Transport
 }
 
 func newGitHub(t testing.TB) *github {
-	g := &github{}
+	g := &github{transport: action.NewTransport()}
 	g.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		g.mu.Lock()
@@ -161,7 +164,7 @@ func (g *github) RoundTrip(r *http.Request) (*http.Response, error) {
 	at, _ := url.Parse(g.server.URL)
 	there := r.Clone(r.Context())
 	there.URL.Scheme, there.URL.Host = at.Scheme, at.Host
-	return http.DefaultTransport.RoundTrip(there)
+	return g.transport.RoundTrip(there)
 }
 
 func (g *github) set(answer http.HandlerFunc) {

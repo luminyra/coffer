@@ -34,9 +34,11 @@ Coffer performs described actions instead of one built-in operation, and decides
 - Ward is asked again right before an invocation is claimed, also about the grantor and the approver.
 - A machine of an organization is refused once its owner is no longer a member.
 - An invocation is approved only with the parameters that its digest is for, and they stay as long as it can be.
-- Text with tag characters, line separators and other characters that only hide something is refused.
+- Text with tag characters, line separators, single carriage returns and other characters that only hide something is refused.
 - The log names the kind of a failed request in place of the error, which could quote the credential and the URL.
 - A write that a proxy answers with 408 is unknown, not failed.
+- Requests to a provider do not share connections. Go's HTTP client logged what a provider sent after an answer, which could be the credential.
+- An action's provider must have a public host name; IP addresses, ports and internal names are refused at startup.
 - Connections to internal addresses are refused when they are made, and proxies from the environment are not used.
 - A result that holds the credential in URL, HTML, hex or base64 form is withheld, too.
 - A ciphertext is bound to the credential's provider and kind.
