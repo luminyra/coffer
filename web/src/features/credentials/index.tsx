@@ -8,7 +8,7 @@ import { Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { TitleCell } from "@/components/cells";
+import { narrowHidden, TitleCell } from "@/components/cells";
 import { State } from "@/components/state";
 import { RegisterDialog } from "@/features/credentials/secret-dialog";
 import { stateOf } from "@/features/credentials/state";
@@ -24,6 +24,7 @@ export function Credentials() {
     col.display({
       id: "name",
       header: t("common.name"),
+      meta: { className: "sm:min-w-44" },
       cell: ({ row: { original: c } }) => (
         <Link to="/credentials/$credential" params={{ credential: c.id }} className="group block rounded-sm outline-ring focus-visible:outline-2">
           <TitleCell title={<span className="group-hover:text-brand-ink">{c.name}</span>} sub={c.provider} />
@@ -34,7 +35,7 @@ export function Credentials() {
     col.display({ id: "version", header: t("credentials.version"), meta: { align: "right" }, cell: ({ row }) => <span className="tabular-nums">{row.original.version}</span> }),
     col.display({ id: "expires", header: t("common.expires"), cell: ({ row: { original: c } }) => (c.expires_at ? <When value={c.expires_at} /> : <span className="text-muted-foreground">{t("credentials.noExpiry")}</span>) }),
     col.display({ id: "used", header: t("credentials.lastUsed"), cell: ({ row: { original: c } }) => (c.last_used_at ? <When value={c.last_used_at} ago /> : <span className="text-muted-foreground">{t("credentials.neverUsed")}</span>) }),
-    col.display({ id: "created", header: t("common.created"), cell: ({ row }) => <When value={row.original.created_at} /> }),
+    col.display({ id: "created", header: t("common.created"), meta: { className: narrowHidden }, cell: ({ row }) => <When value={row.original.created_at} /> }),
   ]);
   return (
     <>

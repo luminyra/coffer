@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
-import { Id, TitleCell } from "@/components/cells";
+import { Id, narrowHidden, pinned, TitleCell } from "@/components/cells";
 import { Note } from "@/components/note";
 import { Machine } from "@/components/person";
 import { notice } from "@/features/credentials/state";
@@ -31,6 +31,7 @@ export function Approvals() {
     col.display({
       id: "action",
       header: t("invocations.action"),
+      meta: { className: "sm:min-w-44" },
       cell: ({ row: { original: v } }) => (
         <Link to="/approvals/$invocation" params={{ invocation: v.id }} className="group block rounded-sm outline-ring focus-visible:outline-2">
           <TitleCell title={<span className="group-hover:text-brand-ink">{label("actions", v.action)}</span>} sub={targetOf(v)} />
@@ -38,7 +39,7 @@ export function Approvals() {
       ),
     }),
     col.display({ id: "machine", header: t("invocations.machine"), meta: { className: "max-w-72 sm:min-w-44", wide: true }, cell: ({ row: { original: v } }) => <Machine id={v.actor ?? ""} name={v.actor_name} hidden={v.hidden?.actor_name} short /> }),
-    col.display({ id: "credential", header: t("invocations.credential"), cell: ({ row }) => <Id>{row.original.credential}</Id> }),
+    col.display({ id: "credential", header: t("invocations.credential"), meta: { className: narrowHidden }, cell: ({ row }) => <Id>{row.original.credential}</Id> }),
     col.display({
       id: "asked",
       header: t("invocations.asked"),
@@ -53,7 +54,7 @@ export function Approvals() {
     col.display({
       id: "review",
       header: () => <span className="sr-only">{t("common.actions")}</span>,
-      meta: { align: "right" },
+      meta: { align: "right", className: pinned },
       cell: ({ row: { original: v } }) => (
         <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/approvals/$invocation" params={{ invocation: v.id }} aria-label={t("approval.reviewOf", { name: `${label("actions", v.action)} ${targetOf(v)}` })} />}>
           {t("approval.review")}

@@ -14,6 +14,7 @@ import { Ban, PlugZap, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
+import { narrowHidden, pinned } from "@/components/cells";
 import { Detail } from "@/components/detail";
 import { Note } from "@/components/note";
 import { Person } from "@/components/person";
@@ -134,12 +135,12 @@ function Versions({ credential: c }: { credential: Credential }) {
   const cols = col.columns([
     col.display({ id: "version", header: t("credentials.versionNumber"), cell: ({ row }) => <span className="font-medium tabular-nums">{row.original.version}</span> }),
     col.display({ id: "state", header: t("common.state"), cell: ({ row }) => <State group="credentials.versionStates" state={versionState(c, row.original)} /> }),
-    col.display({ id: "created", header: t("common.created"), cell: ({ row }) => <When value={row.original.created_at} /> }),
+    col.display({ id: "created", header: t("common.created"), meta: { className: narrowHidden }, cell: ({ row }) => <When value={row.original.created_at} /> }),
     col.display({ id: "expires", header: t("common.expires"), cell: ({ row: { original: v } }) => (v.expires_at ? <When value={v.expires_at} /> : <span className="text-muted-foreground">{t("credentials.noExpiry")}</span>) }),
     col.display({
       id: "actions",
       header: () => <span className="sr-only">{t("common.actions")}</span>,
-      meta: { align: "right", wide: true },
+      meta: { align: "right", wide: true, className: pinned },
       cell: ({ row: { original: v } }) => {
         const state = versionState(c, v);
         const post = (path: string, body?: object) => () => api.post(`/v1/credentials/${enc(c.id)}/${path}`, body);
