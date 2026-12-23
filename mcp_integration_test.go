@@ -75,7 +75,7 @@ func TestMCP(t *testing.T) {
 	}
 	args := `{"repository":"123","number":7,"body":"hello","request_id":"r1"}`
 	wait := w.tool("robot", "github_issues_comment", args).Result
-	if wait.IsError || wait.StructuredContent["state"] != "waiting" || !strings.HasPrefix(fmt.Sprint(wait.StructuredContent["approval_url"]), "https://coffer.example/approvals/") {
+	if wait.IsError || wait.StructuredContent["state"] != "waiting" || !strings.HasPrefix(fmt.Sprint(wait.StructuredContent["approval_url"]), "https://coffer.example/#/approvals/") {
 		t.Errorf("%+v", wait)
 	}
 	if sent := w.github.sent(); len(sent) != 1 {

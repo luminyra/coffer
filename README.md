@@ -71,6 +71,7 @@ Managers are people whom Ward calls credential managers: `credential_admin` in t
 
 | Endpoint | Purpose |
 |---|---|
+| `GET /v1/me` | who the token is for, in which organization, and whether they are a manager; open to every caller |
 | `GET /v1/providers` | providers and all actions |
 | `GET, POST /v1/credentials`, `GET /v1/credentials/{id}` | list, register, look at |
 | `POST /v1/credentials/{id}/versions`, `/activate` | stage a new secret, put it to use |
@@ -79,7 +80,7 @@ Managers are people whom Ward calls credential managers: `credential_admin` in t
 | `POST /v1/credentials/{id}/versions/{version}/destroy` | remove a secret that is not in use |
 | `GET, POST /v1/grants`, `POST /v1/grants/{id}/revoke` | who may do what, until when |
 | `GET /v1/approvals`, `POST /v1/approvals/{id}/approve`, `/deny` | decide about what waits |
-| `GET /v1/invocations`, `GET /v1/invocations/{id}` | what was asked for, with parameters and without results |
+| `GET /v1/invocations`, `GET /v1/invocations/{id}` | what was asked for, with parameters and without results; `reviewed=false` leaves out those with a recorded review |
 | `POST /v1/invocations/{id}/resolve` | record a review of an `unknown` one |
 | `GET /v1/audit` | the tenant's audit |
 
@@ -93,6 +94,22 @@ A grant that lets its subject write without approval comes back with a `warning`
 
 A registration, a grant and the lists behave as you would expect of an API: `Idempotency-Key` on the first two, `limit` and `cursor` on lists. Errors are `application/problem+json`.
 
+## The web console
+
+[`web/`](web) is a static site for managers, built and deployed apart from Coffer, in English and Simplified Chinese:
+
+| Page | What it has |
+|---|---|
+| Approvals | What waits, with its whole text, and writes whose outcome is unknown. **Approve**, **deny**, and **record** what a review found. |
+| Credentials | Versions, expiry and last use. **Register**, **stage**, **test**, **activate**, **destroy** and **disable**. |
+| Grants | Who may do what, where and until when. **Create**, with repositories looked up by name, and **revoke**. |
+| Invocations | Everything that was asked for, with parameters and without results. |
+| Audit | Who did what, and with what outcome. |
+
+Managers sign in at Ward with the app that the machines belong to. Set COFFER_CONSOLE_URL to the console's address, so that waiting agents get a link to the approval, and COFFER_CORS_ORIGINS to its origin, unless a proxy serves the console on the API's own. [web/README.md](web/README.md) has the rest.
+
+With `[identity]`, set `identity.client_certs = "optional"` if browsers reach the API directly: they have no certificate of the platform.
+
 ## Run the tests
 
 With Go 1.27 and Docker running:
@@ -101,7 +118,7 @@ With Go 1.27 and Docker running:
 sh integration.sh
 ```
 
-The script starts a disposable PostgreSQL and removes it on exit. The tests use a fake GitHub, fake people and, in `TestWithWard`, Ward's own handler and schema. They need no credentials and make no outside request.
+The script starts a disposable PostgreSQL and removes it on exit. The tests use a fake GitHub, fake people and, in `TestWithWard`, Ward's own handler and schema. They need no credentials and make no outside request. `make web-check` lints, type checks, tests and builds the console, with Node 24 and pnpm.
 
 <p align="center"><a href="https://images.luminyra.dev/luminyra/github/coffer/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/coffer/demo.webp" alt="A grant allows listing issues in repository 123. Asking for 124 makes no upstream call. The mock for 123 returns issue 2 and pull request 3. Only open issue 2, titled first, reaches the agent." width="760"></a></p>
 
@@ -122,6 +139,7 @@ Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at
 | COFFER_MCP_ENABLED | serve MCP at `/mcp`, default false |
 | COFFER_MCP_HOSTS | host names MCP clients use; needed behind a proxy on the same machine |
 | COFFER_CONSOLE_URL | where managers decide; waiting agents get a link under it |
+| COFFER_CORS_ORIGINS | origins the console is served from, when not the API's own; `/mcp` admits none |
 | COFFER_LIMITS_PER_CALLER | requests of one agent, default `60/1m burst=60` |
 | COFFER_LIMITS_PER_CREDENTIAL | provider requests with one credential, default `300/1m burst=300` |
 | COFFER_RETENTION_RESULTS | how long results are kept, default 168h |
@@ -138,7 +156,7 @@ Coffer trusts whoever deploys it, Ward, the keyring and the provider. It does no
 
 **Who may do what**
 
-- Coffer asks Ward twice about every invocation: who is calling, and, right before the claim, once more about the caller, the grantor and the approver. A machine that was disabled, a deleted key, a manager who lost the role: each counts for the next request. Nothing is cached. While Ward is unreachable, everything is refused.
+- Coffer asks Ward twice about every invocation: who is calling, and, right before the claim, once more about the caller, the grantor and the approver. A machine that was disabled, a deleted key, a manager who lost the role: each counts for the next request. The one exception is what managers only read: Ward's answer about them is kept for 2 seconds, since a page of the console makes several requests at once. While Ward is unreachable, everything else is refused.
 - A machine of an organization works only as long as the person who owns it is a member. Ward itself lets it go on, but whoever left may still hold its key. When its owner leaves, every use is refused at once; give the machine to another member, or make it the organization's own. A machine without an owner is not affected.
 - The claim checks the grant and the credential again under row locks, in the transaction that records it. A revocation either comes first and stops the claim, or comes after the request was already on its way.
 - An approval is void when it ran out, its grant ended or was replaced, the secret was rotated, or its approver is no longer a manager. The invocation then waits again.

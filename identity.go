@@ -3,8 +3,10 @@ package coffer
 import (
 	"context"
 	"slices"
+	"time"
 
 	coffersdk "github.com/luminyra/coffer/sdk"
+	"github.com/luminyra/memo"
 	"github.com/luminyra/wake"
 	"github.com/luminyra/ward/authz"
 )
@@ -24,6 +26,29 @@ type Identity interface {
 type caller struct {
 	authz.Principal
 	tenant, token string
+}
+
+// readersKept is how long who holds a token is remembered for the reads of
+// managers. A page of the console makes several at once, and ward limits how
+// often it is asked about one user.
+const readersKept = 2 * time.Second
+
+// newReaders remembers who makes the reads that only managers may, by token.
+// Everything else, such as every change and every call of a machine, asks
+// ward anew.
+func newReaders(identify func(context.Context, string) (caller, error)) (*memo.Cache[string, caller], error) {
+	return memo.New(memo.Config[string, caller]{Capacity: 1000, TTL: readersKept, LoadTimeout: 10 * time.Second,
+		Loader: func(ctx context.Context, tokens []string) (map[string]caller, error) {
+			out := make(map[string]caller, len(tokens))
+			for _, token := range tokens {
+				c, err := identify(ctx, token)
+				if err != nil {
+					return nil, err
+				}
+				out[token] = c
+			}
+			return out, nil
+		}})
 }
 
 // identify returns the caller that token belongs to. It fails for one who

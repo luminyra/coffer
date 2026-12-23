@@ -1,0 +1,15 @@
+#!/bin/sh
+# Sourced by the nginx image before it renders its templates: writes
+# config.json, and has the Content-Security-Policy admit ward and coffer.
+set -eu
+: "${WARD_ISSUER:?name the issuer of ward, such as https://auth.example.com}"
+: "${COFFER_CONSOLE_APP:?name the console app in ward, which is the app of the agents}"
+: "${COFFER_SERVER:?name where the API of coffer is, such as https://coffer.example.com, or / for the same origin}"
+
+# origin prints the origin of an absolute URL, and nothing for a path.
+origin() { printf '%s' "$1" | sed -nE 's#^(https?://[^/]+).*#\1#p'; }
+
+printf '{"issuer":"%s","client_id":"%s","server":"%s"}\n' "$WARD_ISSUER" "$COFFER_CONSOLE_APP" "$COFFER_SERVER" > /usr/share/nginx/html/config.json
+COFFER_CONNECT="$(origin "$WARD_ISSUER") $(origin "$COFFER_SERVER")"
+export COFFER_CONNECT
+set +eu
