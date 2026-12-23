@@ -21,6 +21,10 @@ var (
 	// ErrCandidate refuses to activate a version that is not a staged one
 	// newer than the active version.
 	ErrCandidate = fmt.Errorf("the candidate is not a newer staged version: %w", coffersdk.ErrConflict)
+	// ErrInUse refuses to destroy the active version.
+	ErrInUse = fmt.Errorf("the version is in use: %w", coffersdk.ErrConflict)
+	// ErrVersion refuses a version that does not exist or was destroyed.
+	ErrVersion = fmt.Errorf("no such version: %w", coffersdk.ErrConflict)
 )
 
 // Credential is a registered credential of a tenant. Its Root carries its
@@ -30,6 +34,11 @@ var (
 type Credential struct {
 	writ.Root
 	Tenant string
+	// Name is unique in the tenant. Provider and Kind say what the secret
+	// is for; nothing changes them, so a secret cannot be sent elsewhere.
+	Name     string
+	Provider string
+	Kind     string
 	// Creator and Registration name the registration request, which makes
 	// registering idempotent; Fingerprint keys the secret it registered.
 	Creator      string
@@ -42,14 +51,13 @@ type Credential struct {
 	Disabled bool
 }
 
-// Register returns a new credential whose first secret version is active.
-func Register(id, tenant, creator, registration string, fingerprint []byte) *Credential {
-	c := &Credential{
-		Root: writ.NewRoot(id), Tenant: tenant, Creator: creator, Registration: registration,
-		Fingerprint: fingerprint, Current: 1, Latest: 1,
-	}
-	c.Record(&Registered{Name: "credential.register", Tenant: tenant, By: creator, Request: registration, Current: 1})
-	return c
+// Register makes c, of which the ID, Tenant, Name, Provider, Kind, Creator,
+// Registration and Fingerprint are set, a new credential whose first secret
+// version is active.
+func Register(id string, c Credential) *Credential {
+	c.Root, c.Current, c.Latest = writ.NewRoot(id), 1, 1
+	c.Record(&Registered{Name: "credential.register", Tenant: c.Tenant, By: c.Creator, Request: c.Registration, Current: 1})
+	return &c
 }
 
 // Stage adds a secret version, by the user by, while expected is still the
@@ -81,6 +89,19 @@ func (c *Credential) Activate(by string, expected, candidate int64) error {
 	}
 	c.Current = candidate
 	c.Record(&Activated{Name: "credential.activate", Tenant: c.Tenant, By: by, Current: candidate})
+	return nil
+}
+
+// Destroy removes the secret of a version. The one in use stays until the
+// credential is disabled. The caller refuses a version that is gone.
+func (c *Credential) Destroy(by string, version int64) error {
+	if version < 1 || version > c.Latest {
+		return ErrVersion
+	}
+	if version == c.Current && !c.Disabled {
+		return ErrInUse
+	}
+	c.Record(&Destroyed{Name: "credential.destroy", Tenant: c.Tenant, By: by, Version: version})
 	return nil
 }
 
@@ -130,4 +151,12 @@ type Disabled struct {
 	Tenant  string
 	By      string
 	Current int64
+}
+
+// Destroyed records that By destroyed the secret of a version.
+type Destroyed struct {
+	writ.EventMeta
+	Tenant  string
+	By      string
+	Version int64
 }

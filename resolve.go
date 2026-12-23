@@ -2,64 +2,59 @@ package coffer
 
 import (
 	"context"
-	"uuid"
 
+	"github.com/luminyra/cask"
 	coffersdk "github.com/luminyra/coffer/sdk"
-	"github.com/luminyra/ward/authz"
-	"github.com/luminyra/writ"
 )
 
-// resolveOperation records a manager's review of an unknown operation:
-// whether the provider's records show the request, and the evidence. It
-// records dispatch evidence only. Seeing a provider request does not
-// establish business success or allow inventing missing response data.
-type resolveOperation struct {
-	Actor authz.Actor
-	ID    string
+// resolveInvocation records a manager's review of an unknown invocation:
+// whether the provider's records show the request, and the evidence. Seeing
+// the request does not establish that it succeeded, so neither the state
+// nor the result changes, and nothing is sent again.
+type resolveInvocation struct {
+	caller caller
+	id     string
 	coffersdk.Review
 }
 
-func (in resolveOperation) Validate() error {
-	u, err := uuid.Parse(in.Operation)
-	if err != nil || u.String() != in.Operation || !requestKey.MatchString(in.Evidence) || (in.Finding != "observed" && in.Finding != "absent") {
-		return coffersdk.ErrInvalid
+func (in resolveInvocation) Validate() error {
+	if in.Finding != "observed" && in.Finding != "absent" {
+		return refuse(coffersdk.ErrInvalid, "finding: must be observed or absent")
+	}
+	if !requestKey.MatchString(in.Evidence) {
+		return refuse(coffersdk.ErrInvalid, "evidence_ref: must be 1 to 100 letters, digits, hyphens and underscores")
 	}
 	return nil
 }
 
 type resolve struct{ s *Server }
 
-func (h resolve) Handle(ctx context.Context, in resolveOperation) (struct{}, error) {
-	tx := h.s.db.TxOf(ctx)
-	owner := tenant(in.Actor)
-	var state, key string
-	err := tx.QueryRowContext(ctx, "SELECT "+effectiveState+",request_id FROM operations WHERE tenant=$1 AND credential=$2 AND id=$3 FOR UPDATE", owner, in.ID, in.Operation).Scan(&state, &key)
+func (h resolve) Handle(ctx context.Context, in resolveInvocation) (coffersdk.Invocation, error) {
+	var none coffersdk.Invocation
+	row, err := h.s.db.Get[struct{ State, Request string }](ctx,
+		"SELECT state, request_id AS request FROM invocations WHERE id = @id AND tenant = @tenant FOR UPDATE", cask.Args{
+			"id": in.id, "tenant": in.caller.tenant,
+		})
 	if err != nil {
-		return struct{}{}, err
+		return none, err
 	}
-	if state != "unknown" {
-		return struct{}{}, coffersdk.ErrConflict
+	if row.State != coffersdk.StateUnknown {
+		return none, refuse(coffersdk.ErrConflict, "the outcome is not unknown; it is %s", row.State)
 	}
-	r, err := tx.ExecContext(ctx, `INSERT INTO operation_reviews(operation_id,reviewer,finding,evidence_ref) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, in.Operation, in.Actor.User, in.Finding, in.Evidence)
+	result, err := h.s.db.Exec(ctx, `INSERT INTO invocation_reviews (invocation, reviewer, finding, evidence_ref) VALUES (@id, @by, @finding, @evidence)
+  ON CONFLICT DO NOTHING`, cask.Args{"id": in.id, "by": in.caller.ID, "finding": in.Finding, "evidence": in.Evidence})
 	if err != nil {
-		return struct{}{}, err
+		return none, err
 	}
-	if n, err := r.RowsAffected(); err != nil || n != 1 {
-		return struct{}{}, coffersdk.ErrConflict
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return none, firstErr(err, refuse(coffersdk.ErrConflict, "the invocation was reviewed before"))
 	}
-	writ.Raise(ctx, &operationReviewed{Name: "credential.review", Aggregate: in.ID,
-		Tenant: owner, By: in.Actor.User, Request: key, Operation: in.Operation, Finding: in.Finding, Evidence: in.Evidence})
-	return struct{}{}, nil
-}
-
-// operationReviewed records that By reviewed the operation Operation of
-// the request Request.
-type operationReviewed struct {
-	writ.EventMeta
-	Tenant    string
-	By        string
-	Request   string
-	Operation string
-	Finding   string
-	Evidence  string
+	event := managerEvent(in.caller, "invocation.review", "invocation", in.id, map[string]any{"evidence_ref": in.Evidence})
+	event.RequestID, event.Reason = row.Request, in.Finding
+	raise(ctx, event)
+	r, err := h.s.db.Get[invocationRow](ctx, invocationRows+" AND i.id = @id", cask.Args{"tenant": in.caller.tenant, "id": in.id})
+	if err != nil {
+		return none, err
+	}
+	return h.s.viewInvocation(r, true), nil
 }

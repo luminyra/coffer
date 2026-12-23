@@ -59,6 +59,10 @@ func TestRun(t *testing.T) {
 	if res.StatusCode != 401 || res.Header.Get("Content-Type") != "application/problem+json" {
 		t.Fatalf("unauthenticated: %d %s", res.StatusCode, res.Header.Get("Content-Type"))
 	}
+	count, err := VerifyAudit(ctx, nil, Options{Log: io.Discard, Lookup: lookup})
+	if err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
 	stop()
 	if err := <-done; err != nil {
 		t.Fatal(err)

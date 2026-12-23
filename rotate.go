@@ -4,40 +4,36 @@ import (
 	"context"
 
 	coffersdk "github.com/luminyra/coffer/sdk"
-	"github.com/luminyra/ward/authz"
 )
 
 // rotateCredential stages a new secret version while the expected version
 // is still the active one. Activating it is a separate command.
 type rotateCredential struct {
-	Actor authz.Actor
-	ID    string
+	Caller caller
+	ID     string
 	coffersdk.Rotation
 }
 
-func (in rotateCredential) Validate() error {
-	if !validSecret(in.Secret) {
-		return coffersdk.ErrInvalid
-	}
-	return nil
-}
+func (in rotateCredential) Validate() error { return validSecret(in.Secret, in.ExpiresAt) }
 
 type rotate struct{ s *Server }
 
-func (h rotate) Handle(ctx context.Context, in rotateCredential) (coffersdk.Metadata, error) {
-	c, err := h.s.credentials.load(ctx, in.ID, tenant(in.Actor))
+func (h rotate) Handle(ctx context.Context, in rotateCredential) (coffersdk.Credential, error) {
+	c, err := h.s.credentials.load(ctx, in.ID, in.Caller.tenant)
 	if err != nil {
-		return coffersdk.Metadata{}, err
+		return coffersdk.Credential{}, err
 	}
-	candidate, err := c.Stage(in.Actor.User, in.Expected)
+	candidate, err := c.Stage(in.Caller.ID, in.Expected)
 	if err != nil {
-		return coffersdk.Metadata{}, err
+		return coffersdk.Credential{}, err
 	}
-	if err := h.s.credentials.seal(ctx, c, candidate, in.Secret); err != nil {
-		return coffersdk.Metadata{}, err
+	if err := h.s.credentials.seal(ctx, c, candidate, in.Secret, in.ExpiresAt); err != nil {
+		return coffersdk.Credential{}, err
 	}
 	if err := h.s.credentials.save(ctx, c); err != nil {
-		return coffersdk.Metadata{}, err
+		return coffersdk.Credential{}, err
 	}
-	return metadata(c, candidate), nil
+	out, err := h.s.credential(ctx, in.Caller, in.ID)
+	out.Candidate = candidate
+	return out, err
 }

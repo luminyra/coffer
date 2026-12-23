@@ -1,267 +1,396 @@
-// Package coffer manages encrypted GitHub credentials with live Ward checks.
+// Package coffer performs described actions at services such as GitHub with
+// credentials that its callers never see. It stores the credentials, the
+// grants that say which agent may do what with them, the approvals that
+// people give, and an audit of all of it. Ward says who is calling.
 package coffer
 
 import (
+	"cmp"
 	"context"
-	"database/sql"
 	"embed"
-	"encoding/json"
+	json "encoding/json/v2"
 	"errors"
-	"io"
 	"io/fs"
 	"net/http"
-	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"uuid"
 
 	"github.com/luminyra/cask"
+	"github.com/luminyra/coffer/internal/action"
 	coffersdk "github.com/luminyra/coffer/sdk"
+	"github.com/luminyra/resil"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/trans"
 	"github.com/luminyra/wake"
-	"github.com/luminyra/ward/authz"
 	"github.com/luminyra/writ"
 )
 
 //go:embed migrations/*.sql
 var migrations embed.FS
 
+// Server is the credential service.
 type Server struct {
-	db          *cask.DB
-	ward        *authz.Client
-	keys        *safe.Keyring
-	digestKey   []byte
-	audit       *wake.Recorder
-	github      *http.Client
-	credentials credentials
-	cmd         commands
+	db            *cask.DB
+	identity      Identity
+	engine        *action.Engine
+	keys          *safe.Keyring
+	digestKey     []byte
+	audit         *wake.Recorder
+	credentials   credentials
+	perCaller     *resil.KeyedLimiter
+	perCredential *resil.KeyedLimiter
+	retention     Retention
+	consoleURL    string
+	cmd           commands
 }
 
-// New creates or updates the schema and returns the server. layers wrap
-// every command, outermost first, outside coffer's own log, validation
-// and transaction layers: otelwrit's middleware, for one.
-func New(ctx context.Context, db *cask.DB, ward *authz.Client, keys *safe.Keyring, digestKey []byte, layers ...writ.Layer) (*Server, error) {
-	if db == nil || ward == nil || keys == nil || len(digestKey) != 32 {
-		return nil, coffersdk.ErrInvalid
+// Options are what New builds a Server from. DB, Identity, Keys and
+// DigestKey are required.
+type Options struct {
+	DB       *cask.DB
+	Identity Identity
+	// Keys seal secrets and results.
+	Keys *safe.Keyring
+	// DigestKey, 32 bytes, keys the fingerprints of registrations.
+	DigestKey []byte
+	// Transport replaces the connections to providers, for tests. Nil
+	// connects to public addresses only.
+	Transport http.RoundTripper
+	// PerCaller limits the calls of each agent, one a second with bursts of
+	// 60 by default, and PerCredential the requests made with each
+	// credential, five a second with bursts of 300.
+	PerCaller, PerCredential resil.LimiterConfig
+	// Retention defaults to 7 days for results and 90 for parameters.
+	Retention Retention
+	// ConsoleURL is where managers decide about invocations. Callers whose
+	// invocation waits are told.
+	ConsoleURL string
+	// Layers wrap every command, outermost first, outside coffer's own log,
+	// validation and transaction layers: otelwrit's middleware, for one.
+	Layers []writ.Layer
+}
+
+// New creates or updates the schema and returns the server.
+func New(ctx context.Context, o Options) (*Server, error) {
+	if o.DB == nil || o.Identity == nil || o.Keys == nil || len(o.DigestKey) != 32 {
+		return nil, errors.New("coffer: DB, Identity, Keys and a DigestKey of 32 bytes are required")
+	}
+	catalog, err := action.Builtin()
+	if err != nil {
+		return nil, err
+	}
+	engine, err := action.NewEngine(catalog, o.Transport)
+	if err != nil {
+		return nil, err
+	}
+	perCaller, err := resil.NewKeyedLimiter(cmp.Or(o.PerCaller, resil.LimiterConfig{Rate: 60, Per: time.Minute, Burst: 60}), 10000)
+	if err != nil {
+		return nil, err
+	}
+	perCredential, err := resil.NewKeyedLimiter(cmp.Or(o.PerCredential, resil.LimiterConfig{Rate: 300, Per: time.Minute, Burst: 300}), 10000)
+	if err != nil {
+		return nil, err
 	}
 	schema, err := fs.Sub(migrations, "migrations")
 	if err != nil {
 		return nil, err
 	}
-	if err := db.Migrate(ctx, schema); err != nil {
+	if err := o.DB.Migrate(ctx, schema); err != nil {
 		return nil, err
 	}
-	store, err := wake.NewSQL(db, wake.SQLConfig{})
+	store, err := wake.NewSQL(o.DB, wake.SQLConfig{})
 	if err != nil {
 		return nil, err
 	}
 	if err := store.CreateTables(ctx); err != nil {
 		return nil, err
 	}
-	audit, err := wake.New(store, wake.Options{})
+	// Chained, so that a change made around coffer shows in VerifyAudit.
+	audit, err := wake.New(store, wake.Options{Chain: true})
 	if err != nil {
 		return nil, err
 	}
-	gh := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	s := &Server{db: db, ward: ward, keys: keys, digestKey: append([]byte(nil), digestKey...), audit: audit, github: gh,
-		credentials: credentials{db, keys}}
-	s.buildCommands(layers)
+	s := &Server{db: o.DB, identity: o.Identity, engine: engine, keys: o.Keys, digestKey: append([]byte(nil), o.DigestKey...), audit: audit,
+		credentials: credentials{o.DB, o.Keys}, perCaller: perCaller, perCredential: perCredential,
+		retention:  Retention{cmp.Or(o.Retention.Results, 7*24*time.Hour), cmp.Or(o.Retention.Params, 90*24*time.Hour)},
+		consoleURL: strings.TrimSuffix(o.ConsoleURL, "/")}
+	s.buildCommands(o.Layers)
 	return s, nil
 }
 
-// Handler serves the credential API. Errors are application/problem+json
-// responses whose status codes the [sdk] client maps back to its errors; a
-// panic in a handler becomes a 500 problem.
+// endpoint answers a request of an authenticated caller.
+type endpoint func(r *http.Request, c caller) (any, error)
+
+// Handler serves the API. Errors are application/problem+json responses
+// whose status codes the [sdk] client maps back to its errors; a panic in a
+// handler becomes a 500 problem.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	h := trans.HandlerFunc(s.serve)
-	for _, pattern := range []string{
-		"POST /v1/credentials",
-		"GET /v1/credentials/{id}",
-		"GET /v1/credentials/{id}/audit",
-		"POST /v1/credentials/{id}/versions",
-		"POST /v1/credentials/{id}/activate",
-		"POST /v1/credentials/{id}/disable",
-		"POST /v1/credentials/{id}/approve",
-		"POST /v1/credentials/{id}/invoke",
-		"GET /v1/operations/{id}",
-		"POST /v1/credentials/{id}/recover",
-		"GET /v1/credentials/{id}/unresolved",
-		"POST /v1/credentials/{id}/resolve",
+	// For agents. Each checks for itself what its caller may do.
+	for pattern, h := range map[string]endpoint{
+		"GET /v1/actions":      s.getActions,
+		"POST /v1/invocations": s.postInvocation,
+		"GET /v1/invocations/{id}": func(r *http.Request, c caller) (any, error) {
+			return s.lookInvocation(r.Context(), c, r.PathValue("id"))
+		},
 	} {
-		mux.Handle(pattern, h)
+		mux.Handle(pattern, s.serve(h, false))
+	}
+	// For managers, which serve checks before anything else.
+	for pattern, h := range map[string]endpoint{
+		"GET /v1/providers":        func(*http.Request, caller) (any, error) { return s.providers(), nil },
+		"GET /v1/credentials":      s.getCredentials,
+		"POST /v1/credentials":     s.postCredential,
+		"GET /v1/credentials/{id}": func(r *http.Request, c caller) (any, error) { return s.credential(r.Context(), c, r.PathValue("id")) },
+		"POST /v1/credentials/{id}/versions": func(r *http.Request, c caller) (any, error) {
+			in, err := read[coffersdk.Rotation](r)
+			if err != nil {
+				return nil, err
+			}
+			return s.cmd.rotate.Handle(r.Context(), rotateCredential{Caller: c, ID: r.PathValue("id"), Rotation: in})
+		},
+		"POST /v1/credentials/{id}/activate": func(r *http.Request, c caller) (any, error) {
+			in, err := read[coffersdk.Activation](r)
+			if err != nil {
+				return nil, err
+			}
+			return s.cmd.activate.Handle(r.Context(), activateCredential{Caller: c, ID: r.PathValue("id"), Activation: in})
+		},
+		"POST /v1/credentials/{id}/disable": func(r *http.Request, c caller) (any, error) {
+			return s.cmd.disable.Handle(r.Context(), disableCredential{Caller: c, ID: r.PathValue("id")})
+		},
+		"POST /v1/credentials/{id}/test": func(r *http.Request, c caller) (any, error) {
+			in, err := read[coffersdk.CredentialTest](r)
+			if err != nil {
+				return nil, err
+			}
+			return s.testCredential(r.Context(), c, r.PathValue("id"), in)
+		},
+		"POST /v1/credentials/{id}/versions/{version}/destroy": func(r *http.Request, c caller) (any, error) {
+			version, err := strconv.ParseInt(r.PathValue("version"), 10, 64)
+			if err != nil {
+				return nil, refuse(coffersdk.ErrInvalid, "the version is not a number")
+			}
+			return s.cmd.destroy.Handle(r.Context(), destroyVersion{Caller: c, ID: r.PathValue("id"), Version: version})
+		},
+		"GET /v1/grants":  s.getGrants,
+		"POST /v1/grants": s.postGrant,
+		"POST /v1/grants/{id}/revoke": func(r *http.Request, c caller) (any, error) {
+			if _, err := s.cmd.revoke.Handle(r.Context(), revokeGrant{caller: c, id: r.PathValue("id")}); err != nil {
+				return nil, err
+			}
+			return s.oneGrant(r.Context(), c, r.PathValue("id"))
+		},
+		"GET /v1/approvals": func(r *http.Request, c caller) (any, error) {
+			p, err := pagingOf(r)
+			if err != nil {
+				return nil, err
+			}
+			return s.listApprovals(r.Context(), c, p)
+		},
+		"POST /v1/approvals/{id}/approve": func(r *http.Request, c caller) (any, error) {
+			in, err := read[coffersdk.Approve](r)
+			if err != nil {
+				return nil, err
+			}
+			return s.cmd.decide.Handle(r.Context(), decideInvocation{caller: c, id: r.PathValue("id"), approve: true, digest: in.Digest})
+		},
+		"POST /v1/approvals/{id}/deny": func(r *http.Request, c caller) (any, error) {
+			in, err := read[coffersdk.Deny](r)
+			if err != nil {
+				return nil, err
+			}
+			return s.cmd.decide.Handle(r.Context(), decideInvocation{caller: c, id: r.PathValue("id"), reason: in.Reason})
+		},
+		"GET /v1/invocations": s.getInvocations,
+		"POST /v1/invocations/{id}/resolve": func(r *http.Request, c caller) (any, error) {
+			in, err := read[coffersdk.Review](r)
+			if err != nil {
+				return nil, err
+			}
+			return s.cmd.resolve.Handle(r.Context(), resolveInvocation{caller: c, id: r.PathValue("id"), Review: in})
+		},
+		"GET /v1/audit": s.getAudit,
+	} {
+		mux.Handle(pattern, s.serve(h, true))
 	}
 	return trans.Chain(mux, trans.Recover(nil))
 }
 
-func read(r *http.Request, input any) error {
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if dec.Decode(input) != nil || dec.Decode(new(any)) != io.EOF {
-		return coffersdk.ErrInvalid
-	}
-	return nil
-}
-
-var requestKey = regexp.MustCompile("^[a-zA-Z0-9_-]{1,100}$")
-
-func (s *Server) serve(w http.ResponseWriter, r *http.Request) error {
-	w.Header().Set("Cache-Control", "no-store")
-	r.Body = http.MaxBytesReader(w, r.Body, 32768)
-	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
-		return statusError{http.StatusUnauthorized, nil}
-	}
-	if id := r.PathValue("id"); id != "" {
-		u, err := uuid.Parse(id)
-		if err != nil || u.String() != id {
-			return statusError{http.StatusBadRequest, err}
+// serve authenticates the caller, applies the limit of agents, and turns
+// away everyone but managers when manager is set.
+func (s *Server) serve(h endpoint, manager bool) http.Handler {
+	return trans.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		result, err := s.answer(r, h, manager)
+		if err != nil {
+			return statusError{statusOf(err), err}
 		}
-	}
-	result, err := s.handle(r, token)
-	if err != nil {
-		return statusError{statusOf(err), err}
-	}
-	w.Header().Set("Content-Type", "application/json")
-	return json.NewEncoder(w).Encode(result)
-}
-
-// statusOf returns the HTTP status of a failed request, the contract the
-// sdk client reads.
-func statusOf(err error) int {
-	switch {
-	case errors.Is(err, coffersdk.ErrDenied), errors.Is(err, authz.ErrDenied), errors.Is(err, sql.ErrNoRows):
-		return http.StatusForbidden
-	case errors.Is(err, coffersdk.ErrInvalid), errors.Is(err, authz.ErrInvalid):
-		return http.StatusBadRequest
-	case errors.Is(err, coffersdk.ErrApproval):
-		return http.StatusPreconditionRequired
-	case errors.Is(err, coffersdk.ErrConflict), errors.Is(err, writ.ErrConflict):
-		return http.StatusConflict
-	case errors.Is(err, authz.ErrRateLimited):
-		return http.StatusTooManyRequests
-	default:
-		return http.StatusServiceUnavailable
-	}
-}
-
-// statusError gives err the public form of its status: the status text and
-// the canonical code, nothing of err itself, which stays in the chain for
-// the log.
-type statusError struct {
-	status int
-	err    error
-}
-
-func (e statusError) Error() string {
-	if e.err == nil {
-		return http.StatusText(e.status)
-	}
-	return http.StatusText(e.status) + ": " + e.err.Error()
-}
-
-func (e statusError) Unwrap() error { return e.err }
-
-func (e statusError) Problem() *trans.Problem {
-	code := map[int]trans.Code{
-		http.StatusBadRequest:           trans.InvalidArgument,
-		http.StatusUnauthorized:         trans.Unauthenticated,
-		http.StatusForbidden:            trans.PermissionDenied,
-		http.StatusConflict:             trans.Aborted,
-		http.StatusPreconditionRequired: trans.FailedPrecondition,
-	}[e.status]
-	if code == trans.OK {
-		code = trans.Unavailable
-	}
-	return &trans.Problem{Status: e.status, Code: code, Message: http.StatusText(e.status)}
-}
-
-func tenant(a authz.Actor) string {
-	if a.Org != "" {
-		return a.App + "/org/" + a.Org
-	}
-	return a.App + "/user/" + a.User
-}
-
-func (s *Server) handle(r *http.Request, token string) (any, error) {
-	ctx, id, key := r.Context(), r.PathValue("id"), r.Header.Get("Idempotency-Key")
-	if r.Pattern == "POST /v1/credentials/{id}/recover" || r.Pattern == "POST /v1/credentials/{id}/invoke" || r.Pattern == "POST /v1/credentials/{id}/approve" {
-		var input coffersdk.Invocation
-		if !requestKey.MatchString(key) || read(r, &input) != nil {
-			return nil, coffersdk.ErrInvalid
+		status := http.StatusOK
+		if i, ok := result.(coffersdk.Invocation); ok && r.Pattern == "POST /v1/invocations" && (i.State == coffersdk.StateWaiting || i.State == coffersdk.StatePending) {
+			status = http.StatusAccepted
 		}
-		if strings.HasSuffix(r.Pattern, "/approve") {
-			return s.approve(ctx, token, id, key, input)
-		}
-		if strings.HasSuffix(r.Pattern, "/recover") {
-			return s.recoverOperation(ctx, token, id, key, input)
-		}
-		return s.invoke(ctx, token, id, key, input)
-	}
-	if r.Pattern == "GET /v1/operations/{id}" {
-		return s.operation(ctx, token, id)
-	}
-	a, err := s.ward.Current(ctx, token)
+		return trans.WriteJSON(w, status, result)
+	})
+}
+
+// maxBody holds the longest parameters, such as the text of an issue, with
+// every character escaped.
+const maxBody = 512 << 10
+
+func (s *Server) answer(r *http.Request, h endpoint, manager bool) (any, error) {
+	c, err := s.authenticate(r)
 	if err != nil {
 		return nil, err
 	}
-	if !a.Manager {
+	if id := r.PathValue("id"); id != "" {
+		if u, err := uuid.Parse(id); err != nil || u.String() != id {
+			return nil, refuse(coffersdk.ErrInvalid, "the ID is not a UUID")
+		}
+	}
+	if manager && !manages(c.Principal) {
+		if r.Method != http.MethodGet {
+			// An agent that tries to approve its own request, for one.
+			// The caller's limit bounds how often this is written.
+			_, path, _ := strings.Cut(r.Pattern, " ")
+			event := wake.Event{Stream: c.tenant, Actor: c.wakeActor(), Action: "manage", Resource: wake.Resource{Type: "endpoint", ID: path}, Outcome: wake.Denied, Reason: "not_a_manager"}
+			if _, err := s.audit.Record(r.Context(), event); err != nil {
+				return nil, err
+			}
+		}
 		return nil, coffersdk.ErrDenied
 	}
-	if id == "" {
-		var input coffersdk.Registration
-		if read(r, &input) != nil {
-			return nil, coffersdk.ErrInvalid
-		}
-		return s.cmd.register.Handle(ctx, registerCredential{Actor: a, Key: key, Secret: input.Secret})
-	}
-	if strings.HasSuffix(r.Pattern, "/resolve") {
-		var in coffersdk.Review
-		if read(r, &in) != nil {
-			return nil, coffersdk.ErrInvalid
-		}
-		return s.cmd.resolve.Handle(ctx, resolveOperation{Actor: a, ID: id, Review: in})
-	}
-	if r.Method == "GET" {
-		var m coffersdk.Metadata
-		err := s.db.Pool().QueryRowContext(ctx, "SELECT id::text,current_version,disabled_at IS NULL FROM credentials WHERE id=$1 AND tenant=$2", id, tenant(a)).Scan(&m.ID, &m.Version, &m.Active)
-		if err != nil {
-			return nil, err
-		}
-		if strings.HasSuffix(r.Pattern, "/unresolved") {
-			return s.unresolved(ctx, tenant(a), id)
-		}
-		if strings.HasSuffix(r.Pattern, "/audit") {
-			return s.audit.Query(ctx, wake.Query{Stream: tenant(a), ResourceID: id, Cursor: r.URL.Query().Get("cursor")})
-		}
-		return m, nil
-	}
-	switch r.Pattern[strings.LastIndex(r.Pattern, "/")+1:] {
-	case "versions":
-		var in coffersdk.Rotation
-		if read(r, &in) != nil {
-			return nil, coffersdk.ErrInvalid
-		}
-		return s.cmd.rotate.Handle(ctx, rotateCredential{Actor: a, ID: id, Rotation: in})
-	case "activate":
-		var in coffersdk.Activation
-		if read(r, &in) != nil {
-			return nil, coffersdk.ErrInvalid
-		}
-		return s.cmd.activate.Handle(ctx, activateCredential{Actor: a, ID: id, Activation: in})
-	}
-	return s.cmd.disable.Handle(ctx, disableCredential{Actor: a, ID: id})
+	return h(r, c)
 }
 
-func validSecret(value string) bool {
-	if len(value) == 0 || len(value) > 8192 {
-		return false
+// errUnauthenticated answers 401.
+var errUnauthenticated = errors.New("no bearer token")
+
+// authenticate returns the caller of r. Ward decides about the token. What
+// comes before that is never audited: anyone could fill a tenant's audit.
+func (s *Server) authenticate(r *http.Request) (caller, error) {
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
+		return caller{}, errUnauthenticated
 	}
-	for _, c := range value {
-		if c < 33 || c > 126 {
-			return false
+	c, err := s.identify(r.Context(), token)
+	if err != nil {
+		return caller{}, err
+	}
+	if !manages(c.Principal) && !s.perCaller.Allow(c.tenant+"\x00"+c.ID) {
+		return caller{}, refuse(coffersdk.ErrLimited, "too many requests; try again in a minute")
+	}
+	return c, nil
+}
+
+// read decodes a request body. Unknown and repeated members are errors, so
+// that a misspelled constraint is not taken for a missing one.
+func read[T any](r *http.Request) (T, error) {
+	var in T
+	if err := json.UnmarshalRead(r.Body, &in, json.RejectUnknownMembers(true)); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			return in, refuse(coffersdk.ErrInvalid, "the request is too large")
 		}
+		// The error may quote the body, which may hold a secret.
+		return in, refuse(coffersdk.ErrInvalid, "the body is not the JSON object that this request needs")
 	}
-	return true
+	return in, nil
+}
+
+func (s *Server) getActions(r *http.Request, c caller) (any, error) {
+	if !invokes(c.Principal) {
+		return nil, coffersdk.ErrDenied
+	}
+	return s.actions(r.Context(), c)
+}
+
+func (s *Server) postInvocation(r *http.Request, c caller) (any, error) {
+	in, err := read[coffersdk.Call](r)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.invoke(r.Context(), c, r.Header.Get("Idempotency-Key"), in)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Server) getCredentials(r *http.Request, c caller) (any, error) {
+	p, err := pagingOf(r)
+	if err != nil {
+		return nil, err
+	}
+	return s.listCredentials(r.Context(), c, p)
+}
+
+func (s *Server) postCredential(r *http.Request, c caller) (any, error) {
+	in, err := read[coffersdk.Registration](r)
+	if err != nil {
+		return nil, err
+	}
+	if s.engine.Providers[in.Provider] == nil {
+		return nil, refuse(coffersdk.ErrInvalid, "provider: no such provider")
+	}
+	return s.cmd.register.Handle(r.Context(), registerCredential{Caller: c, Key: r.Header.Get("Idempotency-Key"), Registration: in})
+}
+
+func (s *Server) getGrants(r *http.Request, c caller) (any, error) {
+	p, err := pagingOf(r)
+	if err != nil {
+		return nil, err
+	}
+	q := r.URL.Query()
+	return s.listGrants(r.Context(), c, grantFilter{subject: q.Get("subject"), credential: q.Get("credential_id")}, p)
+}
+
+func (s *Server) postGrant(r *http.Request, c caller) (any, error) {
+	in, err := read[coffersdk.GrantRequest](r)
+	if err != nil {
+		return nil, err
+	}
+	return s.grant(r.Context(), c, r.Header.Get("Idempotency-Key"), in)
+}
+
+func (s *Server) getInvocations(r *http.Request, c caller) (any, error) {
+	p, err := pagingOf(r)
+	if err != nil {
+		return nil, err
+	}
+	q := r.URL.Query()
+	return s.listInvocations(r.Context(), c, invocationFilter{actor: q.Get("actor"), action: q.Get("action"), state: q.Get("state"), credential: q.Get("credential_id")}, p)
+}
+
+func (s *Server) getAudit(r *http.Request, c caller) (any, error) {
+	q, err := wake.ParseQuery(r.URL.Query())
+	if err != nil {
+		return nil, refuse(coffersdk.ErrInvalid, "%v", err)
+	}
+	q.Stream = c.tenant
+	return s.audit.Query(r.Context(), q)
+}
+
+// pagingOf reads cursor and limit, 50 by default and at most 200.
+func pagingOf(r *http.Request) (paging, error) {
+	p := paging{before: lastID, limit: 50}
+	q := r.URL.Query()
+	if v := q.Get("cursor"); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return p, refuse(coffersdk.ErrInvalid, "cursor: is not one that coffer returned")
+		}
+		p.before = id.String()
+	}
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 200 {
+			return p, refuse(coffersdk.ErrInvalid, "limit: must be 1 to 200")
+		}
+		p.limit = n
+	}
+	return p, nil
 }

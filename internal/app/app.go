@@ -19,12 +19,14 @@ import (
 	"github.com/luminyra/ioc"
 	"github.com/luminyra/obs/otelcask"
 	"github.com/luminyra/obs/otelresil"
+	"github.com/luminyra/obs/oteltick"
 	"github.com/luminyra/obs/oteltrans"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
+	"github.com/luminyra/tick"
 	"github.com/luminyra/ward/authz"
 	"github.com/luminyra/writ"
 	"github.com/luminyra/writ/otelwrit"
@@ -73,7 +75,35 @@ func Run(ctx context.Context, args []string, o Options) (err error) {
 	return s.lifecycle.Run(ctx)
 }
 
-// Rekey seals every stored credential version under the first key of the
+// VerifyAudit checks the hash chains of the audit and returns the number of
+// events. args are the command-line arguments after the command.
+func VerifyAudit(ctx context.Context, args []string, o Options) (int64, error) {
+	out := output(o)
+	cfg, err := Load(args, o.Lookup, out)
+	if err != nil {
+		return 0, err
+	}
+	slog.SetDefault(sl.New(out, cfg.Log))
+	db, err := open(cfg, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	s, err := newServer(ctx, cfg, db, nobody{})
+	if err != nil {
+		return 0, err
+	}
+	return s.VerifyAudit(ctx)
+}
+
+// nobody is the identity of the commands that serve no one.
+type nobody struct{}
+
+func (nobody) Principals(context.Context, string, ...string) (authz.Principals, error) {
+	return authz.Principals{}, authz.ErrDenied
+}
+
+// Rekey seals every stored secret and result under the first key of the
 // keyring and returns how many it changed. args are the command-line
 // arguments after the rekey command.
 func Rekey(ctx context.Context, args []string, o Options) (int, error) {
@@ -88,9 +118,7 @@ func Rekey(ctx context.Context, args []string, o Options) (int, error) {
 		return 0, err
 	}
 	defer db.Close()
-	// Rekeying asks Ward nothing, so its client goes nowhere.
-	unused, _ := authz.NewClientWith("https://ward.invalid", http.DefaultClient)
-	s, err := newServer(ctx, cfg, db, unused)
+	s, err := newServer(ctx, cfg, db, nobody{})
 	if err != nil {
 		return 0, err
 	}
@@ -123,7 +151,7 @@ func open(cfg Config, hook cask.Hook) (*cask.DB, error) {
 // newServer creates or updates the schema and returns the credential
 // server, which asks ward and wraps its commands in layers. Validate has
 // checked the keys.
-func newServer(ctx context.Context, cfg Config, db *cask.DB, ward *authz.Client, layers ...writ.Layer) (*coffer.Server, error) {
+func newServer(ctx context.Context, cfg Config, db *cask.DB, ward coffer.Identity, layers ...writ.Layer) (*coffer.Server, error) {
 	keys, err := safe.ParseKeyring(cfg.Keys)
 	if err != nil {
 		return nil, srv.UsageError(errors.New("keys: invalid keyring"))
@@ -132,7 +160,11 @@ func newServer(ctx context.Context, cfg Config, db *cask.DB, ward *authz.Client,
 	if err != nil {
 		return nil, srv.UsageError(errors.New("digest_key: invalid key"))
 	}
-	s, err := coffer.New(ctx, db, ward, keys, digest, layers...)
+	s, err := coffer.New(ctx, coffer.Options{
+		DB: db, Identity: ward, Keys: keys, DigestKey: digest, Layers: layers,
+		PerCaller: cfg.Limits.PerCaller, PerCredential: cfg.Limits.PerCredential,
+		Retention: coffer.Retention(cfg.Retention), ConsoleURL: cfg.ConsoleURL,
+	})
 	if err != nil {
 		return nil, redact("cannot initialize the Coffer schema or keys", err, cfg.Database)
 	}
@@ -247,12 +279,14 @@ func newService(c *ioc.Container) (*Service, error) {
 	if m.identity != nil {
 		lifecycle.Add(srv.Worker("identity", m.identity.Run))
 	}
+	jobs := &tick.Scheduler{Logger: logger, Observe: oteltick.Observe(ins, nil), ShutdownTimeout: 5 * time.Second}
 	lifecycle.Add(srv.Hook("schema", func(ctx context.Context) error {
 		// Each command gets a span and writ.call.duration.
 		s, err := newServer(ctx, cfg, db, ward, otelwrit.Middleware(ins))
 		if err != nil {
 			return err
 		}
+		schedule(jobs, ins, s, logger)
 		// The calling service, such as ward checking an owner, by its
 		// certificate or service token.
 		handler := m.identity.HTTP(s.Handler())
@@ -263,6 +297,7 @@ func newService(c *ioc.Container) (*Service, error) {
 		api.Handler = ins.HTTP(handler)
 		return nil
 	}, nil))
+	lifecycle.Add(srv.Worker("jobs", jobs.Run))
 	server := srv.HTTP(cfg.Addr, api)
 	addrs["api"] = server.Addr
 	lifecycle.Add(srv.Serve("api", server))
@@ -285,4 +320,29 @@ func newService(c *ioc.Container) (*Service, error) {
 		return nil
 	}, nil))
 	return &Service{lifecycle: lifecycle}, nil
+}
+
+// schedule adds coffer's upkeep to jobs. Every replica runs it; what one is
+// doing, the others skip or find done.
+func schedule(jobs *tick.Scheduler, ins *telemetry.Instruments, s *coffer.Server, logger *slog.Logger) {
+	jobs.Add(
+		oteltick.Job(ins, tick.Job{Name: "invocations.sweep", Schedule: tick.Every(time.Minute), Run: func(ctx context.Context) error {
+			n, err := s.Sweep(ctx)
+			if n > 0 {
+				logger.WarnContext(ctx, "settled invocations that never finished", slog.Int("count", n))
+			}
+			return err
+		}}),
+		oteltick.Job(ins, tick.Job{Name: "invocations.clean", Schedule: tick.Every(time.Hour), Run: func(ctx context.Context) error {
+			results, params, err := s.Clean(ctx)
+			if results+params > 0 {
+				logger.InfoContext(ctx, "removed what was kept long enough", slog.Int64("results", results), slog.Int64("params", params))
+			}
+			return err
+		}}),
+		oteltick.Job(ins, tick.Job{Name: "audit.verify", Schedule: tick.Every(24 * time.Hour), Run: func(ctx context.Context) error {
+			_, err := s.VerifyAudit(ctx)
+			return err
+		}}),
+	)
 }

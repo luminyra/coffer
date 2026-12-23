@@ -31,20 +31,23 @@ import (
 // The log and the trace name the operation and the error, never the input,
 // which may carry a secret; the errors of the handlers name no secret.
 //
-// What Ward decides stays outside the commands: Ward is asked before a
+// What Ward knows stays outside the commands: Ward is asked before a
 // command runs, and a refused invocation is audited outside any
-// transaction, as is an invocation whose claim fails, since the claim's
-// transaction rolls back.
+// transaction.
 type commands struct {
-	register writ.Command[registerCredential, coffersdk.Metadata]
-	rotate   writ.Command[rotateCredential, coffersdk.Metadata]
-	activate writ.Command[activateCredential, coffersdk.Metadata]
-	disable  writ.Command[disableCredential, coffersdk.Metadata]
-	approve  writ.Command[approveInvocation, coffersdk.Approval]
-	claim    writ.Command[claimOperation, claimed]
-	finish   writ.Command[finishOperation, struct{}]
-	resolve  writ.Command[resolveOperation, struct{}]
-	reseal   writ.Command[resealVersion, bool]
+	register writ.Command[registerCredential, coffersdk.Credential]
+	rotate   writ.Command[rotateCredential, coffersdk.Credential]
+	activate writ.Command[activateCredential, coffersdk.Credential]
+	disable  writ.Command[disableCredential, coffersdk.Credential]
+	destroy  writ.Command[destroyVersion, coffersdk.Credential]
+	grant    writ.Command[makeGrant, string]
+	revoke   writ.Command[revokeGrant, struct{}]
+	submit   writ.Command[submitInvocation, claimed]
+	finish   writ.Command[finishInvocation, struct{}]
+	decide   writ.Command[decideInvocation, coffersdk.Invocation]
+	resolve  writ.Command[resolveInvocation, coffersdk.Invocation]
+	sweep    writ.Command[sweepPending, int]
+	reseal   writ.Command[resealValue, bool]
 }
 
 func (s *Server) buildCommands(layers []writ.Layer) {
@@ -58,10 +61,14 @@ func (s *Server) buildCommands(layers []writ.Layer) {
 		rotate:   writ.NewCommand("credentials.Rotate", rotate{s}, chain...),
 		activate: writ.NewCommand("credentials.Activate", activate{s}, chain...),
 		disable:  writ.NewCommand("credentials.Disable", disable{s}, chain...),
-		approve:  writ.NewCommand("credentials.Approve", approve{s}, chain...),
-		claim:    writ.NewCommand("operations.Claim", claim{s}, chain...),
-		finish:   writ.NewCommand("operations.Finish", finish{s}, chain...),
-		resolve:  writ.NewCommand("operations.Resolve", resolve{s}, chain...),
+		destroy:  writ.NewCommand("credentials.Destroy", destroy{s}, chain...),
+		grant:    writ.NewCommand("grants.Create", grant{s}, chain...),
+		revoke:   writ.NewCommand("grants.Revoke", revoke{s}, chain...),
+		submit:   writ.NewCommand("invocations.Submit", submit{s}, chain...),
+		finish:   writ.NewCommand("invocations.Finish", finish{s}, chain...),
+		decide:   writ.NewCommand("invocations.Decide", decide{s}, chain...),
+		resolve:  writ.NewCommand("invocations.Resolve", resolve{s}, chain...),
+		sweep:    writ.NewCommand("invocations.Sweep", sweep{s}, chain...),
 		reseal:   writ.NewCommand("credentials.Reseal", reseal{s}, chain...),
 	}
 }
@@ -90,31 +97,23 @@ func (s *Server) auditSink(ctx context.Context, events []writ.Event) error {
 
 // auditOf returns the Wake event that audits e.
 func auditOf(e writ.Event) (wake.Event, bool) {
-	credential := wake.Resource{Type: "credential", ID: e.AggregateID()}
-	change := func(tenant, by, request string, version, candidate int64) wake.Event {
-		return wake.Event{Stream: tenant, Actor: wake.UserActor(by), Action: e.EventName(), Resource: credential,
-			Outcome: wake.Success, RequestID: request, Attrs: map[string]any{"version": version, "candidate": candidate}}
+	change := func(tenant, by, request string, version, candidate int64) (wake.Event, bool) {
+		return wake.Event{Stream: tenant, Actor: wake.UserActor(by), Action: e.EventName(), Resource: wake.Resource{Type: "credential", ID: e.AggregateID()},
+			Outcome: wake.Success, RequestID: request, Attrs: map[string]any{"version": version, "candidate": candidate}}, true
 	}
 	switch e := e.(type) {
 	case *domain.Registered:
-		return change(e.Tenant, e.By, e.Request, e.Current, 0), true
+		return change(e.Tenant, e.By, e.Request, e.Current, 0)
 	case *domain.Staged:
-		return change(e.Tenant, e.By, uuid.NewV7().String(), e.Current, e.Candidate), true
+		return change(e.Tenant, e.By, uuid.NewV7().String(), e.Current, e.Candidate)
 	case *domain.Activated:
-		return change(e.Tenant, e.By, uuid.NewV7().String(), e.Current, 0), true
+		return change(e.Tenant, e.By, uuid.NewV7().String(), e.Current, 0)
 	case *domain.Disabled:
-		return change(e.Tenant, e.By, uuid.NewV7().String(), e.Current, 0), true
-	case *approvalIssued:
-		return change(e.Tenant, e.By, e.Request, 0, 0), true
-	case *operationReviewed:
-		return wake.Event{Stream: e.Tenant, Actor: wake.UserActor(e.By), Action: e.Name, Resource: credential,
-			Outcome: wake.Success, RequestID: e.Request, TraceID: e.Operation, Reason: e.Finding,
-			Attrs: map[string]any{"evidence_ref": e.Evidence}}, true
-	case *operationAudited:
-		return e.call.audit(e.Outcome, e.Reason), true
-	case *versionResealed:
-		return wake.Event{Actor: wake.SystemActor("rekey"), Stream: e.Tenant, Action: e.Name, Resource: credential,
-			Outcome: wake.Success, Attrs: map[string]any{"version": e.Version}}, true
+		return change(e.Tenant, e.By, uuid.NewV7().String(), e.Current, 0)
+	case *domain.Destroyed:
+		return change(e.Tenant, e.By, uuid.NewV7().String(), e.Version, 0)
+	case *recorded:
+		return e.event, true
 	}
 	return wake.Event{}, false
 }

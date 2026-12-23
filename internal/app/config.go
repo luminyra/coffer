@@ -6,7 +6,9 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"net/url"
 	"os"
+	"time"
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/codec/toml"
@@ -14,6 +16,7 @@ import (
 	"github.com/luminyra/disc"
 	"github.com/luminyra/disc/consul"
 	"github.com/luminyra/obs/telemetry"
+	"github.com/luminyra/resil"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/seal/workload"
 	"github.com/luminyra/sl"
@@ -40,7 +43,12 @@ type Config struct {
 	// fingerprints, separate from Keys.
 	DigestKey string          `toml:"digest_key" env:"DIGEST_KEY" required:"true" secret:"true" usage:"base64 32-byte key for registration fingerprints"`
 	Database  cask.PoolConfig `toml:"database" env:"DATABASE"`
-	Internal  Internal        `toml:"internal" env:"INTERNAL"`
+	Limits    Limits          `toml:"limits" env:"LIMITS"`
+	Retention Retention       `toml:"retention" env:"RETENTION"`
+	// ConsoleURL is where managers decide about invocations; agents whose
+	// invocation waits are given a link under it.
+	ConsoleURL string   `toml:"console_url" env:"CONSOLE_URL" usage:"base URL of the console, for links to approvals"`
+	Internal   Internal `toml:"internal" env:"INTERNAL"`
 	// AccessLog logs each request to the credential API.
 	AccessLog bool             `toml:"access_log" env:"ACCESS_LOG" usage:"log each API request"`
 	Log       sl.Config        `toml:"log" env:"LOG"`
@@ -54,6 +62,18 @@ type Config struct {
 	Identity workload.Config `toml:"identity" env:"IDENTITY"`
 }
 
+// Limits bound what a runaway agent can use up.
+type Limits struct {
+	PerCaller     resil.LimiterConfig `toml:"per_caller" env:"PER_CALLER" default:"60/1m burst=60" usage:"requests of one agent"`
+	PerCredential resil.LimiterConfig `toml:"per_credential" env:"PER_CREDENTIAL" default:"300/1m burst=300" usage:"provider requests with one credential, by all callers"`
+}
+
+// Retention is how long coffer keeps what invocations carry.
+type Retention struct {
+	Results time.Duration `toml:"results" env:"RESULTS" default:"168h" usage:"how long results are kept, encrypted"`
+	Params  time.Duration `toml:"params" env:"PARAMS" default:"2160h" usage:"how long parameters are kept, such as the text of a comment"`
+}
+
 // Internal serves /livez, /readyz and /metrics, which clients must not
 // reach.
 type Internal struct {
@@ -65,6 +85,20 @@ type Internal struct {
 // reporting their values; the required tags report the missing ones.
 func (c Config) Validate() error {
 	return veto.All(
+		veto.Field("retention.results", c.Retention.Results, positive),
+		veto.Field("retention.params", c.Retention.Params, func(d time.Duration) error {
+			if d < 48*time.Hour {
+				return veto.Fail("RETENTION", "must be at least 48h: a request may wait for approval for a day")
+			}
+			return nil
+		}),
+		veto.Field("console_url", c.ConsoleURL, func(s string) error {
+			u, err := url.Parse(s)
+			if s != "" && (err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "") {
+				return veto.Fail("URL", "must be an http or https URL without a query")
+			}
+			return nil
+		}),
 		veto.Field("ward_origin", c.WardOrigin, func(s string) error {
 			if _, ok := disc.Target(s); ok {
 				if !c.Discovery.Enabled {
@@ -90,6 +124,13 @@ func (c Config) Validate() error {
 			return nil
 		}),
 	)
+}
+
+func positive(d time.Duration) error {
+	if d <= 0 {
+		return veto.Fail("RETENTION", "must be positive")
+	}
+	return nil
 }
 
 // Program returns how coffer loads its configuration.

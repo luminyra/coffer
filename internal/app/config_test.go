@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/luminyra/seal/safe"
 )
@@ -76,5 +77,24 @@ func TestLoadReachesWardByName(t *testing.T) {
 	vars["COFFER_IDENTITY_ENABLED"] = "true"
 	if _, err := Load(nil, env(vars), io.Discard); err == nil || !strings.Contains(err.Error(), "identity.cert_file") {
 		t.Fatalf("identity without files: %v", err)
+	}
+}
+
+func TestLoadLimitsAndRetention(t *testing.T) {
+	key := safe.GenerateKey()
+	vars := map[string]string{"COFFER_DATABASE_URL": "postgres://db/coffer", "COFFER_WARD_ORIGIN": "https://ward.example", "COFFER_KEYS": "1:" + key, "COFFER_DIGEST_KEY": key}
+	cfg, err := Load(nil, env(vars), io.Discard)
+	if err != nil || cfg.Limits.PerCaller.Rate != 60 || cfg.Limits.PerCredential.Burst != 300 || cfg.Retention.Results != 7*24*time.Hour || cfg.Retention.Params != 90*24*time.Hour {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+	for name, value := range map[string]string{
+		"COFFER_RETENTION_RESULTS": "0s", "COFFER_RETENTION_PARAMS": "1h", "COFFER_LIMITS_PER_CALLER": "0/1m",
+		"COFFER_CONSOLE_URL": "javascript:alert(1)",
+	} {
+		vars[name] = value
+		if _, err := Load(nil, env(vars), io.Discard); err == nil {
+			t.Errorf("%s=%s was accepted", name, value)
+		}
+		delete(vars, name)
 	}
 }

@@ -1,7 +1,8 @@
 // Command coffer serves the Ward-backed credential API.
 //
 //	coffer [-config coffer.toml]        serve
-//	coffer rekey [-config coffer.toml]  seal every version under the first key
+//	coffer rekey [-config coffer.toml]  seal every secret and result under the first key
+//	coffer verify-audit [-config coffer.toml]  check the audit's hash chains
 //	coffer check [-config coffer.toml]  validate the configuration and exit
 //	coffer version                      print the version
 //
@@ -36,7 +37,14 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 		if err != nil {
 			return err
 		}
-		_, err = fmt.Fprintf(stdout, "rekeyed %d versions\n", count)
+		_, err = fmt.Fprintf(stdout, "rekeyed %d values\n", count)
+		return err
+	case "verify-audit":
+		count, err := app.VerifyAudit(ctx, args[1:], o)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(stdout, "verified %d events\n", count)
 		return err
 	case "check":
 		if _, err := app.Load(args[1:], lookup, stdout); err != nil {

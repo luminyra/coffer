@@ -4,56 +4,85 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
 	"uuid"
 
 	"github.com/luminyra/coffer/internal/domain"
 	coffersdk "github.com/luminyra/coffer/sdk"
-	"github.com/luminyra/ward/authz"
 )
 
-// registerCredential registers a secret for the administrator's tenant.
-// Repeating it with the same key and secret returns the same credential.
+// registerCredential registers a secret for the manager's tenant.
+// Repeating it with the same key and content returns the same credential.
 type registerCredential struct {
-	Actor  authz.Actor
+	Caller caller
 	Key    string
-	Secret string
+	coffersdk.Registration
 }
 
 func (in registerCredential) Validate() error {
-	if !requestKey.MatchString(in.Key) || !validSecret(in.Secret) {
-		return coffersdk.ErrInvalid
+	switch {
+	case !requestKey.MatchString(in.Key):
+		return errRequestKey
+	case !credentialName.MatchString(in.Name):
+		return refuse(coffersdk.ErrInvalid, "name: 1 to 63 lowercase letters, digits and hyphens")
+	case in.Kind != coffersdk.KindToken:
+		return refuse(coffersdk.ErrInvalid, "kind: must be token")
+	}
+	return validSecret(in.Secret, in.ExpiresAt)
+}
+
+// validSecret checks a secret without quoting it. A short one could not be
+// told from ordinary text in a provider's answer.
+func validSecret(secret string, expires time.Time) error {
+	if len(secret) < 16 || len(secret) > 8192 {
+		return refuse(coffersdk.ErrInvalid, "secret: must be 16 to 8192 characters")
+	}
+	for _, c := range []byte(secret) {
+		if c < 33 || c > 126 {
+			return refuse(coffersdk.ErrInvalid, "secret: must be printable ASCII without spaces")
+		}
+	}
+	if !expires.IsZero() && !expires.After(time.Now()) {
+		return refuse(coffersdk.ErrInvalid, "expires_at: is in the past")
 	}
 	return nil
 }
 
 type register struct{ s *Server }
 
-func (h register) Handle(ctx context.Context, in registerCredential) (coffersdk.Metadata, error) {
-	owner := tenant(in.Actor)
+func (h register) Handle(ctx context.Context, in registerCredential) (coffersdk.Credential, error) {
+	owner, by := in.Caller.tenant, in.Caller.ID
+	data, err := json.Marshal([]any{owner, by, in.Key, in.Name, in.Provider, in.Kind, in.Secret, in.ExpiresAt.UTC()})
+	if err != nil {
+		return coffersdk.Credential{}, err
+	}
 	mac := hmac.New(sha256.New, h.s.digestKey)
-	mac.Write([]byte(owner + "\x00" + in.Actor.User + "\x00" + in.Key + "\x00" + in.Secret))
+	mac.Write(data)
 	fingerprint := mac.Sum(nil)
-	c := domain.Register(uuid.NewV7().String(), owner, in.Actor.User, in.Key, fingerprint)
+	c := domain.Register(uuid.NewV7().String(), domain.Credential{Tenant: owner, Name: in.Name, Provider: in.Provider, Kind: in.Kind,
+		Creator: by, Registration: in.Key, Fingerprint: fingerprint})
 	created, err := h.s.credentials.create(ctx, c)
 	if err != nil {
-		return coffersdk.Metadata{}, err
+		return coffersdk.Credential{}, err
 	}
 	if !created {
-		if c, err = h.s.credentials.registered(ctx, owner, in.Actor.User, in.Key); err != nil {
-			return coffersdk.Metadata{}, err
+		old, err := h.s.credentials.registered(ctx, owner, by, in.Key)
+		if errors.Is(err, sql.ErrNoRows) {
+			return coffersdk.Credential{}, refuse(coffersdk.ErrConflict, "a credential with this name exists")
 		}
-		if !hmac.Equal(c.Fingerprint, fingerprint) {
-			return coffersdk.Metadata{}, coffersdk.ErrConflict
+		if err != nil {
+			return coffersdk.Credential{}, err
 		}
-		return metadata(c, 0), nil
+		if !hmac.Equal(old.Fingerprint, fingerprint) {
+			return coffersdk.Credential{}, errKeyReused
+		}
+		return h.s.credential(ctx, in.Caller, old.ID())
 	}
-	if err := h.s.credentials.seal(ctx, c, c.Current, in.Secret); err != nil {
-		return coffersdk.Metadata{}, err
+	if err := h.s.credentials.seal(ctx, c, c.Current, in.Secret, in.ExpiresAt); err != nil {
+		return coffersdk.Credential{}, err
 	}
-	return metadata(c, 0), nil
-}
-
-// metadata describes a credential, with a staged candidate version.
-func metadata(c *domain.Credential, candidate int64) coffersdk.Metadata {
-	return coffersdk.Metadata{ID: c.ID(), Active: !c.Disabled, Version: c.Current, Candidate: candidate}
+	return h.s.credential(ctx, in.Caller, c.ID())
 }
