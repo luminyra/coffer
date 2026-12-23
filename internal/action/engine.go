@@ -64,6 +64,9 @@ type Outcome struct {
 	// UpstreamID its ID of the request.
 	Status     int
 	UpstreamID string
+	// Wait is how long the provider wants to be left alone, zero unless
+	// the reason is rate_limited.
+	Wait time.Duration
 }
 
 // Engine performs the actions of a catalog.
@@ -98,7 +101,7 @@ func NewEngine(c *Catalog, transport http.RoundTripper) (*Engine, error) {
 func (e *Engine) Do(ctx context.Context, a *Action, params Params, secret string) Outcome {
 	path, query, body := a.request(params)
 	r := e.send(ctx, a.Provider, a.Method, path, query, body, secret)
-	out := Outcome{Status: r.status, UpstreamID: r.id}
+	out := Outcome{Status: r.status, UpstreamID: r.id, Wait: r.wait()}
 	switch {
 	case r.err != nil && !r.sent:
 		out.State, out.Reason = Failed, ReasonUnreachable
@@ -143,6 +146,21 @@ func refusal(r response) string {
 		return ReasonRedirected
 	}
 	return ReasonInvalid
+}
+
+// wait returns how long a provider that limits the credential wants to be
+// left alone: what it says, within an hour, or a minute.
+func (r response) wait() time.Duration {
+	if r.status < 400 || refusal(r) != ReasonRateLimited {
+		return 0
+	}
+	wait := time.Minute
+	if n, err := strconv.ParseInt(r.header.Get("Retry-After"), 10, 32); err == nil {
+		wait = time.Duration(n) * time.Second
+	} else if n, err := strconv.ParseInt(r.header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+		wait = time.Until(time.Unix(n, 0))
+	}
+	return min(max(wait, time.Second), time.Hour)
 }
 
 // result filters the body of a successful response.

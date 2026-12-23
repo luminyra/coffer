@@ -309,8 +309,8 @@ func (h submit) Handle(ctx context.Context, in submitInvocation) (claimed, error
 		out.raise(ctx, "invocation.request", wake.Pending, reason)
 		return out, nil
 	}
-	if !h.s.perCredential.Allow(p.Credential) {
-		return claimed{}, errCredentialBusy
+	if err := h.s.budget(p.Credential); err != nil {
+		return claimed{}, err
 	}
 	if _, err := db.Exec(ctx, "UPDATE credentials SET last_used_at = clock_timestamp() WHERE id = @credential", cask.Args{
 		"credential": p.Credential,
@@ -371,6 +371,9 @@ func (s *Server) perform(ctx context.Context, c claimed, a *action.Action, param
 	ctx = context.WithoutCancel(ctx)
 	outcome := s.engine.Do(ctx, a, params, c.secret)
 	c.secret = ""
+	if outcome.Wait > 0 {
+		s.paused.Store(c.event.Attrs["credential_id"], time.Now().Add(outcome.Wait))
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	_, err := s.cmd.finish.Handle(ctx, finishInvocation{claim: c, outcome: outcome})

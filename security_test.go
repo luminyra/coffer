@@ -582,6 +582,26 @@ func TestLimits(t *testing.T) {
 			t.Error(n)
 		}
 	})
+	t.Run("provider", func(t *testing.T) {
+		w, ctx := newWorld(t), t.Context()
+		w.grant("alice", "robot", w.register("alice", "main"), "github.issues.list")
+		w.grant("alice", "robot", w.register("alice", "spare"), "github.issues.list")
+		w.github.set(func(rw http.ResponseWriter, _ *http.Request) {
+			rw.Header().Set("Retry-After", "60")
+			rw.WriteHeader(429)
+		})
+		named := list
+		named.Credential = "main"
+		if out := must(w.c.Invoke(ctx, "robot", "k", named))(t); out.State != "failed" || out.Reason != "rate_limited" {
+			t.Errorf("%+v", out)
+		}
+		w.github.set(nil)
+		if _, err := w.c.Invoke(ctx, "robot", "k2", named); !errors.Is(err, coffersdk.ErrLimited) || len(w.github.sent()) != 1 {
+			t.Error(err)
+		}
+		named.Credential = "spare"
+		must(w.c.Invoke(ctx, "robot", "k3", named))(t)
+	})
 	t.Run("waiting", func(t *testing.T) {
 		w, ctx := newWorld(t), t.Context()
 		w.grant("alice", "robot", w.register("alice", "main"), "github.issues.comment")

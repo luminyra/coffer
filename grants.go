@@ -140,8 +140,8 @@ func (s *Server) constrain(ctx context.Context, c caller, a *action.Action, in c
 						return nil, err
 					}
 				}
-				if !s.perCredential.Allow(in.Credential) {
-					return nil, errCredentialBusy
+				if err := s.budget(in.Credential); err != nil {
+					return nil, err
 				}
 				var reason string
 				if v.Value, v.Label, reason = s.engine.Resolve(ctx, a, name, value, secret); reason != "" {

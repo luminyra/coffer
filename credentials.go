@@ -204,8 +204,8 @@ func (s *Server) testCredential(ctx context.Context, c caller, id string, in cof
 	if err != nil {
 		return none, err
 	}
-	if !s.perCredential.Allow(id) {
-		return none, errCredentialBusy
+	if err := s.budget(id); err != nil {
+		return none, err
 	}
 	event := managerEvent(c, "credential.test", "credential", id, map[string]any{"version": version})
 	event.Outcome = "pending"

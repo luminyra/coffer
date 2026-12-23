@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"uuid"
 
@@ -41,6 +42,7 @@ type Server struct {
 	credentials   credentials
 	perCaller     *resil.KeyedLimiter
 	perCredential *resil.KeyedLimiter
+	paused        sync.Map // when each credential that its provider limits may be used again, by ID
 	retention     Retention
 	consoleURL    string
 	mcp           http.Handler // nil when it is off
@@ -280,6 +282,21 @@ func (s *Server) answer(r *http.Request, h endpoint, manager bool) (any, error) 
 
 // errUnauthenticated answers 401.
 var errUnauthenticated = errors.New("no bearer token")
+
+// budget reports whether the credential may be used for one more request:
+// it is within coffer's own limit, and its provider did not ask for a pause.
+func (s *Server) budget(credential string) error {
+	if until, ok := s.paused.Load(credential); ok {
+		if time.Now().Before(until.(time.Time)) {
+			return refuse(coffersdk.ErrLimited, "the provider limits this credential; try again at %s", until.(time.Time).UTC().Format(time.RFC3339))
+		}
+		s.paused.Delete(credential)
+	}
+	if !s.perCredential.Allow(credential) {
+		return errCredentialBusy
+	}
+	return nil
+}
 
 // authenticate returns the caller of r. Ward decides about the token. What
 // comes before that is never audited: anyone could fill a tenant's audit.

@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const secret = "test-only_credential+/=0123456789"
@@ -297,6 +299,30 @@ func TestInternalAddresses(t *testing.T) {
 	}
 	if reached.Load() != 0 {
 		t.Fatal("reached an internal address or the proxy")
+	}
+}
+
+func TestWait(t *testing.T) {
+	for _, tc := range []struct {
+		status   int
+		name     string
+		value    string
+		min, max time.Duration
+	}{
+		{429, "", "", time.Minute, time.Minute}, {429, "Retry-After", "30", 30 * time.Second, 30 * time.Second}, {403, "Retry-After", "999999", time.Hour, time.Hour},
+		{429, "Retry-After", "-5", time.Second, time.Second}, {429, "Retry-After", "soon", time.Minute, time.Minute},
+		{429, "X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(10*time.Minute).Unix(), 10), 9 * time.Minute, 10 * time.Minute},
+		{403, "", "", 0, 0}, {500, "Retry-After", "30", 0, 0}, {200, "Retry-After", "30", 0, 0},
+	} {
+		e, _ := fake(t, func(w http.ResponseWriter, _ *http.Request) {
+			if tc.name != "" {
+				w.Header().Set(tc.name, tc.value)
+			}
+			w.WriteHeader(tc.status)
+		})
+		if out := do(t, e, "github.issues.get", `{"repository":"123","number":1}`); out.Wait < tc.min || out.Wait > tc.max {
+			t.Errorf("%d %s %s: %s", tc.status, tc.name, tc.value, out.Wait)
+		}
 	}
 }
 
