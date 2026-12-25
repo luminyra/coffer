@@ -18,11 +18,11 @@ import (
 func (s *Server) tellApproval(ctx context.Context, t event.Type, id string) error {
 	r, err := s.db.Get[struct {
 		Tenant, Actor, ActorOwner, Grantor, Action, Effect, Credential, CredentialName string
-		RequestedAt, ExpiresAt                                                         time.Time
+		RequestedAt, ExpiresAt, Now                                                    time.Time
 		DecidedBy                                                                      string
 		DecidedAt                                                                      cask.Time
 	}](ctx, `SELECT i.tenant, i.actor, i.actor_owner, i.grantor, i.action, i.effect, c.id::text AS credential, c.name AS credential_name,
-  a.requested_at, a.expires_at, COALESCE(a.decided_by, '') AS decided_by, a.decided_at
+  a.requested_at, a.expires_at, clock_timestamp() AS now, COALESCE(a.decided_by, '') AS decided_by, a.decided_at
   FROM invocations i JOIN approvals a ON a.invocation = i.id JOIN credentials c ON c.id = i.credential WHERE i.id = @id`, cask.Args{"id": id})
 	if err != nil {
 		return err
@@ -39,6 +39,9 @@ func (s *Server) tellApproval(ctx context.Context, t event.Type, id string) erro
 	// When it happened is by the database's clock, like the times in data.
 	at := data.RequestTime
 	switch {
+	case t == event.ApprovalCanceled:
+		// It is deleted next: there is nothing left to look at.
+		data.URL, at = "", r.Now.UTC()
 	case t == event.ApprovalExpired:
 		at = data.ExpireTime
 	case t != event.ApprovalRequested:

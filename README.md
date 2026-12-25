@@ -107,6 +107,7 @@ Coffer tells other services when an invocation waits for a manager and what beca
 | `approval.approved` | A manager approved it. It runs once its caller repeats the call. |
 | `approval.denied` | A manager refused it, or took an approval back before it was used. |
 | `approval.expired` | Nobody decided in time, or, with `deciderId`, the approval was not used in time. It comes up to a minute after `expireTime`. |
+| `approval.canceled` | Ward deleted the caller, and [what they asked for](#when-ward-deletes-somebody) went with them. |
 
 An event says who asks, for which action, with which credential by its name, who made the grant, who decided, until when, and where to look. It never has a secret, a token, a parameter, a result or the text of a reason: whoever receives it sends people to `url`. An event commits with its change and has the same ID and body both ways. It may arrive more than once, so drop an ID already handled. [event/README.md](event/README.md) has the fields and whom to notify. In Go, the SDK gives each to a function:
 
@@ -131,7 +132,7 @@ webhook = { enabled = true, url = "https://app.example/hooks/coffer", secrets = 
 
 Coffer hears of deleted users and machines with `[ward.events]`, over NATS JetStream, or `[ward.webhook]`, on the internal listener, or both. Without either it warns at startup; a deleted caller is refused all the same, but what Coffer keeps for them stays. It needs a Ward whose events are on their app's subject, `ward.events.<app>.<type>`.
 
-- Grants to them are deleted, and so are their invocations that wait or were approved and have not run. Results that only they could read are removed.
+- Grants to them are deleted, and so are their invocations that wait or were approved and have not run. Whoever heard of such a request hears `approval.canceled`. Results that only they could read are removed.
 - Grants they made to others are revoked, since nobody vouches for them any longer. A manager who stays can make them anew.
 - In a deleted user's own tenant, all grants go, the credentials are disabled and their secrets destroyed. An organization's credentials stay, whoever registered them.
 - The record of what ran stays, and so does the audit, which has each of these steps with the actor `ward` and the reason `principal_deleted`.

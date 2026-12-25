@@ -313,8 +313,15 @@ func TestDeletedMachine(t *testing.T) {
 		"ward invocation.delete success principal_deleted", "ward invocation.delete success principal_deleted", "ward result.delete success principal_deleted"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
-	if n := len(w.told()); n != before {
-		t.Error("others were told of approvals that are gone")
+	// Others hear of the two that are gone, and of nothing else.
+	told := w.told()[before:]
+	for _, e := range told {
+		if e.Topic != "coffer.events.app.approval.canceled" || e.UserID != "robot" || e.GrantorID == "" || e.URL != "" || e.InvocationID == others.ID || e.ExpireTime.IsZero() {
+			t.Errorf("%s: %+v", e.Topic, e.ApprovalData)
+		}
+	}
+	if len(told) != 2 || told[0].InvocationID == told[1].InvocationID || told[0].DeciderID == told[1].DeciderID {
+		t.Errorf("told %+v; want of one that waits and one that was approved", told)
 	}
 
 	// Told again, and of somebody coffer never saw.
@@ -418,6 +425,23 @@ func TestDeletedManager(t *testing.T) {
 	}
 }
 
+// A request that others heard had run out is not told of again, and one that
+// never needed approval is not told of at all.
+func TestDeletedAfterExpiry(t *testing.T) {
+	w, ctx := newWorld(t, telling(t, everything)), t.Context()
+	c := w.register("alice", "main")
+	w.grant("alice", "robot", c, "github.issues.comment")
+	for _, key := range []string{"k1", "k2"} {
+		i := must(w.c.Invoke(ctx, "robot", key, comment))(t)
+		w.exec("UPDATE approvals SET expires_at = clock_timestamp() - interval '1 second' WHERE invocation = $1", i.ID)
+		if key == "k1" {
+			must(w.LapseApprovals(ctx))(t)
+		}
+	}
+	w.delete("robot")
+	w.wantTold("requested", "expired", "requested", "canceled")
+}
+
 // What was a user's own goes with them.
 func TestDeletedUsersOwnTenant(t *testing.T) {
 	w, ctx := newWorld(t, telling(t, everything)), t.Context()
@@ -429,6 +453,9 @@ func TestDeletedUsersOwnTenant(t *testing.T) {
 		t.Errorf("%+v", e.ApprovalData)
 	}
 	w.delete("dora")
+	if told := w.told(); len(told) != 2 || told[1].Topic != "coffer.events.app.approval.canceled" || told[1].UserID != "doras" || told[1].OwnerID != "dora" {
+		t.Errorf("%+v", told)
+	}
 	if n := w.count("SELECT count(*) FROM grants"); n != 0 {
 		t.Error(n, "grants")
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/luminyra/cask"
+	"github.com/luminyra/coffer/event"
 	coffersdk "github.com/luminyra/coffer/sdk"
 	"github.com/luminyra/wake"
 )
@@ -16,8 +17,8 @@ import (
 // ward deleted from an app:
 //
 //   - the grants to them, and their invocations that wait for approval or were
-//     approved and have not run, are deleted; the results that only they could
-//     read, too;
+//     approved and have not run, are deleted, which others are told with
+//     approval.canceled; the results that only they could read, too;
 //   - the grants they made to others are revoked: without them, nobody vouches
 //     for these;
 //   - of a user's own tenant, all grants and waiting invocations are deleted,
@@ -178,6 +179,18 @@ func (h forget) Handle(ctx context.Context, in deletePrincipal) (int, error) {
 	}
 	for _, g := range revoked {
 		add(g.Tenant, "grant.revoke", "grant", g.ID, map[string]any{"subject": g.Subject})
+	}
+	// Whoever was told of a request hears that it is gone, unless they heard
+	// that it ran out.
+	asked, err := db.List[string](ctx, `SELECT i.id::text FROM invocations i JOIN approvals a ON a.invocation = i.id
+  WHERE i.state IN ('waiting', 'approved') AND a.lapsed_at IS NULL AND `+theirs+` ORDER BY i.id FOR UPDATE OF i`, args)
+	if err != nil {
+		return none, err
+	}
+	for _, id := range asked {
+		if err := h.s.tellApproval(ctx, event.ApprovalCanceled, id); err != nil {
+			return none, err
+		}
 	}
 	open, err := db.List[struct{ ID, Tenant, Request, Action string }](ctx, `DELETE FROM invocations WHERE state IN ('waiting', 'approved') AND `+theirs+`
   RETURNING id::text, tenant, request_id AS request, action`, args)

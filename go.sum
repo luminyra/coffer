@@ -44,10 +44,10 @@ github.com/luminyra/cask/casktest v0.1.0 h1:NgeIZYrdj6CR2wjkZ3PIhd/RTV6n02suQKHv
 github.com/luminyra/cask/casktest v0.1.0/go.mod h1:lCHB9nUUWX45KNtocv+DTC/rjADHk7NeJgaP79vFpAY=
 github.com/luminyra/codec v0.7.0 h1:WttofRRVxCipjSptOs8VvDq0WXBpYihs1m5ZdTbIQ4o=
 github.com/luminyra/codec v0.7.0/go.mod h1:4UAyp4Xe4njdbuEyNW78ieRyjetWQWmB2yx8mPuCJSo=
-github.com/luminyra/coffer/event v0.0.0-20261225135134-04c612f8b04d h1:e12vl3xYC+MaAcOeC1Vd15MZNdyv02WMDDnyI/BiZLU=
-github.com/luminyra/coffer/event v0.0.0-20261225135134-04c612f8b04d/go.mod h1:2d5DXXeKq7BpIux/ikk26UznlKUv7hXkryg8ixKEJFw=
-github.com/luminyra/coffer/sdk v0.2.4-0.20261225135915-d91b1d06cd24 h1:PfSPHiRPwx5H70TF3cypt5r6fRg08xZxsi+F7FOviWA=
-github.com/luminyra/coffer/sdk v0.2.4-0.20261225135915-d91b1d06cd24/go.mod h1:cvOmFT+I8WP+fmarR43hL+lLD7FCWjdoIFRCPP3ephU=
+github.com/luminyra/coffer/event v0.0.0-20261225151041-8d801a865aca h1:mL8NYxo+4/nGlGushFRYnIcQWMr8vTea7AYHwCLxSGI=
+github.com/luminyra/coffer/event v0.0.0-20261225151041-8d801a865aca/go.mod h1:2d5DXXeKq7BpIux/ikk26UznlKUv7hXkryg8ixKEJFw=
+github.com/luminyra/coffer/sdk v0.2.4-0.20261225151049-8dfa9363fc63 h1:Vu/AnEsLHTFXSQTQF3cSoBL9pcw9r/urSz2d/ie7zXI=
+github.com/luminyra/coffer/sdk v0.2.4-0.20261225151049-8dfa9363fc63/go.mod h1:lajX85MzMpbgKYMio2WQQgO4jbeiJ//STeT7DmgLgHM=
 github.com/luminyra/coll v0.1.2 h1:B5M4L97SoAKq3v9c8dU8gbfcUUCKtajZwD79IwZM+Hw=
 github.com/luminyra/coll v0.1.2/go.mod h1:KMnbacqVKclcE2bJinFOmZBV95NnD1yRd6xuq/kY7iA=
 github.com/luminyra/conc v0.6.0 h1:XakhcKwfMDQD8gMKn555HVnofy+rgvfuAdTFXZjdxcY=

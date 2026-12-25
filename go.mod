@@ -7,8 +7,8 @@ require (
 	github.com/luminyra/cask v0.8.0
 	github.com/luminyra/cask/casktest v0.1.0
 	github.com/luminyra/codec v0.7.0
-	github.com/luminyra/coffer/event v0.0.0-20261225135134-04c612f8b04d
-	github.com/luminyra/coffer/sdk v0.2.4-0.20261225135915-d91b1d06cd24
+	github.com/luminyra/coffer/event v0.0.0-20261225151041-8d801a865aca
+	github.com/luminyra/coffer/sdk v0.2.4-0.20261225151049-8dfa9363fc63
 	github.com/luminyra/conc v0.6.0
 	github.com/luminyra/conf v0.6.0
 	github.com/luminyra/disc v0.6.0
