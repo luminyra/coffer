@@ -8,7 +8,7 @@ require (
 	github.com/luminyra/cask/casktest v0.1.0
 	github.com/luminyra/codec v0.7.0
 	github.com/luminyra/coffer/event v0.0.0-20261225151041-8d801a865aca
-	github.com/luminyra/coffer/sdk v0.2.4-0.20261225151049-8dfa9363fc63
+	github.com/luminyra/coffer/sdk v0.2.4-0.20261225154858-db9671fb18be
 	github.com/luminyra/conc v0.6.0
 	github.com/luminyra/conf v0.6.0
 	github.com/luminyra/disc v0.6.0
@@ -59,7 +59,7 @@ require (
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/luminyra/coll v0.1.2 // indirect
-	github.com/luminyra/dove/envelope v0.1.1-0.20261225143231-bd36c2adb54a // indirect
+	github.com/luminyra/dove/envelope v0.1.1-0.20261225145438-6a4a9a5d2136 // indirect
 	github.com/luminyra/errs v0.2.0 // indirect
 	github.com/luminyra/fp v0.3.0 // indirect
 	github.com/luminyra/mint v0.2.1 // indirect
