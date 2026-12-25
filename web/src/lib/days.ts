@@ -30,6 +30,11 @@ export function endOf(text: string | undefined, most?: number, now = Date.now())
   return new Date(most === undefined ? end : Math.min(end, now + most * day - 60_000)).toISOString();
 }
 
+// recent are those of a list that are no older than so many days.
+export function recent<T extends { created_at: string }>(list: T[], days: number, now = Date.now()): T[] {
+  return list.filter((x) => Date.parse(x.created_at) >= now - days * day);
+}
+
 // soon says whether a moment is past, or less than so many days away.
 export function soon(moment: string | undefined, days: number, now = Date.now()): boolean {
   return !!moment && Date.parse(moment) < now + days * day;

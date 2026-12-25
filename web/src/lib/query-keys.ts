@@ -11,6 +11,7 @@ export const qk = {
   approvals: () => ["approvals"] as const,
   invocations: (filter: Filter) => ["invocations", filter] as const,
   unreviewed: () => ["unreviewed"] as const,
+  failed: () => ["failed"] as const,
   invocation: (id: string) => ["invocation", id] as const,
   credentials: () => ["credentials"] as const,
   allCredentials: () => ["all-credentials"] as const,

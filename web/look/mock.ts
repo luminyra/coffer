@@ -5,7 +5,9 @@ import type { Connect, Plugin } from "vite";
 // mock answers as coffer and ward do, with made-up data, for looking at the
 // console without them. Changes are accepted and forgotten. The cookie
 // "look" shows the console's other states: empty, error, slow, denied or
-// refused.
+// refused. The token says which organization the session speaks for: "look" is
+// one whose sign-in named none, "look.<ID>" one that was switched, and "look."
+// one's own credentials.
 
 const day = 86_400_000;
 const at = (days: number, hours = 0) => new Date(Date.now() - days * day - hours * 3_600_000).toISOString();
@@ -115,9 +117,9 @@ type Row = Record<string, unknown>;
 const page = <T>(items: T[]) => ({ items });
 
 // answer is what coffer says to a request, undefined for what is not there.
-function answer(method: string, path: string, q: URLSearchParams, body: Row, manager: boolean): unknown {
+function answer(method: string, path: string, q: URLSearchParams, body: Row, manager: boolean, organization: string): unknown {
   const [, what, id, act] = path.split("/").slice(1);
-  if (path === "/v1/me") return { id: me, name: "林夏", ...(q.get("organization") !== "" && { organization_id: organizations[0].id }), manager };
+  if (path === "/v1/me") return { id: me, name: "林夏", ...(organization && { organization_id: organization }), manager };
   if (path === "/v1/providers") return providers;
   if (what === "credentials") {
     if (!id) return method === "POST" ? { ...credentials[1], name: body.name } : page(credentials.map((c) => ({ ...c, versions: undefined, candidate: undefined })));
@@ -125,7 +127,10 @@ function answer(method: string, path: string, q: URLSearchParams, body: Row, man
     return credentials.find((c) => c.id === id);
   }
   if (what === "grants") return method === "POST" ? grants[0] : page(grants.filter((g) => (!q.get("subject") || g.subject === q.get("subject")) && (!q.get("credential_id") || g.credential_id === q.get("credential_id"))));
-  if (what === "approvals" && !id) return page(invocations.filter((v) => v.state === "waiting"));
+  // Another than the first organization has one call that waits, and a manager
+  // has none of their own.
+  const waiting = invocations.filter((v) => v.state === "waiting");
+  if (what === "approvals" && !id) return page(organization === organizations[0].id ? waiting : organization ? waiting.slice(2) : []);
   if (what === "approvals" || what === "invocations") {
     if (id) return invocations.find((v) => v.id === id);
     return page(invocations.filter((v) => (!q.get("state") || v.state === q.get("state")) && (!q.get("action") || v.action === q.get("action")) && (!q.get("actor") || (v as Row).actor === q.get("actor")) && (q.get("reviewed") !== "false" || !("review" in v))));
@@ -141,12 +146,28 @@ async function read(req: IncomingMessage): Promise<string> {
 
 const segment = (v: object) => Buffer.from(JSON.stringify(v)).toString("base64url");
 
+const answerWith = (res: ServerResponse) => (v: unknown, status = 200) => {
+  res.writeHead(status, { "Content-Type": status < 400 ? "application/json" : "application/problem+json" });
+  res.end(JSON.stringify(v));
+};
+
+// ward is the ward of the made-up managers, as far as their app and their
+// sessions go. bridge's preview, which signs them in to that app, asks it too.
+export const ward = {
+  client,
+  // token answers the form of a token request; nonce is the sign-in's, and
+  // first the token that one gives.
+  token(issuer: string, form: URLSearchParams, nonce?: string, first = "look") {
+    const now = form.get("refresh_token") ?? first;
+    const token = form.has("organization") ? `look.${form.get("organization")}` : now;
+    return { access_token: token, refresh_token: token, token_type: "Bearer", expires_in: 86_400, id_token: `e30.${segment({ iss: issuer, aud: client, nonce, exp: Math.floor(Date.now() / 1000) + 86_400 })}.` };
+  },
+  organizations: () => ({ organizations: organizations.map((o) => ({ organization: { organizationId: o.id, name: o.name } })) }),
+};
+
 async function serve(req: IncomingMessage, res: ServerResponse, next: Connect.NextFunction) {
   const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
-  const json = (v: unknown, status = 200) => {
-    res.writeHead(status, { "Content-Type": status < 400 ? "application/json" : "application/problem+json" });
-    res.end(JSON.stringify(v));
-  };
+  const json = answerWith(res);
   // The API's requests carry no cookies: the state goes in their address.
   const picked = /(?:^|; )look=(\w+)/.exec(req.headers.cookie ?? "")?.[1];
   if (url.pathname === "/config.json") return json({ issuer: url.origin, client_id: client, server: picked ? `/look-${picked}/` : "/" });
@@ -160,20 +181,30 @@ async function serve(req: IncomingMessage, res: ServerResponse, next: Connect.Ne
   if (url.pathname === "/oauth2/token") {
     const form = new URLSearchParams(await read(req));
     const { nonce } = form.has("code") ? JSON.parse(Buffer.from(form.get("code")!, "base64url").toString()) : {};
-    return json({ access_token: "look", refresh_token: "look", expires_in: 86_400, id_token: `e30.${segment({ iss: url.origin, aud: client, nonce, exp: Date.now() })}.` });
+    return json(ward.token(url.origin, form, nonce));
   }
-  if (url.pathname === "/v1/me/organizations") return json({ organizations: organizations.map((o) => ({ organization: { organizationId: o.id, name: o.name } })) });
+  if (url.pathname === "/v1/me/organizations") return json(ward.organizations());
+  await ask(req, res, next);
+}
+
+async function ask(req: IncomingMessage, res: ServerResponse, next: Connect.NextFunction) {
+  const url = new URL(req.url ?? "/", "http://look");
+  const json = answerWith(res);
   const [, state, path] = /^(?:\/look-(\w+))?(\/v1\/.*)$/.exec(url.pathname) ?? [];
   if (!path) return next();
   const starts = path === "/v1/me";
   if (state === "slow" && !starts) return;
   if (state === "refused") return json({ title: "Forbidden", status: 403 }, 403);
   if (state === "error" && !starts) return json({ title: "Service Unavailable", status: 503 }, 503);
-  const found = answer(req.method ?? "GET", path, url.searchParams, req.method === "POST" ? JSON.parse((await read(req)) || "{}") : {}, state !== "denied");
+  const found = answer(req.method ?? "GET", path, url.searchParams, req.method === "POST" ? JSON.parse((await read(req)) || "{}") : {}, state !== "denied", /^Bearer look\.(.*)$/.exec(req.headers.authorization ?? "")?.[1] ?? organizations[0].id);
   if (found === undefined) return json({ title: "Not Found", status: 404, detail: "not found" }, 404);
   if (state === "empty" && !starts && path !== "/v1/providers") return json(path === "/v1/audit" ? { events: [] } : page([]));
   json(found);
 }
+
+// api is coffer's API alone. A state other than the usual is in the address,
+// as /look-error/v1/approvals. bridge's preview has it too.
+export const api: Connect.NextHandleFunction = (req, res, next) => void ask(req, res, next).catch(next);
 
 export function mock(): Plugin {
   const use = (server: { middlewares: Connect.Server }) => void server.middlewares.use((req, res, next) => void serve(req, res, next).catch(next));

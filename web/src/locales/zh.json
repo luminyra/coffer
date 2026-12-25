@@ -194,6 +194,17 @@
     "read": "读取",
     "write": "写入"
   },
+  "embedded": {
+    "check": "去核对",
+    "done": "没有等待决定的调用，最近也没有失败的调用。",
+    "failed_other": "{{count}} 天内失败",
+    "failures_other": "最近有 {{shown}} 次调用失败",
+    "last": "最近一次",
+    "of": "凭据归属：{{name}}",
+    "oldest": "最早的一条发起于",
+    "see": "查看",
+    "unknown_other": "{{shown}} 次调用结果不明"
+  },
   "errors": {
     "400": "coffer 没有接受这次请求。",
     "401": "登录已失效，请重新登录。",

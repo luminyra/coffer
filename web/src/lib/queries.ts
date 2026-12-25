@@ -49,6 +49,9 @@ export const approvalsQuery = pages<Invocation>(qk.approvals(), "/v1/approvals",
 export const invocationsQuery = (filter: Record<string, string | undefined>) => pages<Invocation>(qk.invocations(filter), "/v1/invocations", filter);
 export const unreviewedQuery = queryOptions({ queryKey: qk.unreviewed(), queryFn: () => api.get<Page<Invocation>>("/v1/invocations", { state: "unknown", reviewed: "false", limit: 5 }), refetchInterval: 60_000 });
 
+// The newest calls that failed, for a glance at the last few days.
+export const failedQuery = queryOptions({ queryKey: qk.failed(), queryFn: () => api.get<Page<Invocation>>("/v1/invocations", { state: "failed", limit: pageSize }), refetchInterval: 60_000 });
+
 // An invocation that may still change is read again while it is in view.
 export const invocationQuery = (id: string) =>
   queryOptions({

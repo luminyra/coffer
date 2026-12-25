@@ -1,10 +1,10 @@
 import { shareLook } from "@luminyra/console/lib/look";
 import { serverURL } from "@luminyra/console/lib/server";
 import { SessionOver, type WardProvider } from "@luminyra/console/lib/ward";
-import i18next from "i18next";
 
 import type { Hidden } from "./marks";
-import { ward } from "./ward";
+import { i18n } from "./text";
+import { actThrough, bearer, type Host } from "./ward";
 
 // ApiError is a refusal of coffer's: its HTTP status, its code, when it
 // has one, and what it says.
@@ -28,6 +28,16 @@ export interface ConsoleConfig extends WardProvider {
 
 let settings: ConsoleConfig = { issuer: "", client_id: "", server: "" };
 
+// settled is the configuration in force.
+export const settled = () => settings;
+
+// connect takes the place of config.json and of signing in at ward, in a page
+// that this console is embedded in.
+export function connect(to: Host) {
+  settings = { ...to.ward, server: to.server };
+  actThrough(to);
+}
+
 export async function config(): Promise<ConsoleConfig> {
   const res = await fetch(new URL("config.json", document.baseURI), { cache: "no-store" });
   // A host that answers every path with index.html, as single-page hosts
@@ -36,7 +46,7 @@ export async function config(): Promise<ConsoleConfig> {
   if (!res.ok && res.status !== 404) throw new ApiError(res.status, "", res.statusText);
   const cfg: Partial<ConsoleConfig & { look_domain: string }> = res.ok && json ? await res.json() : {};
   shareLook(cfg.look_domain);
-  if (!cfg.issuer || !cfg.client_id || !cfg.server) throw new Error(i18next.t("login.unconfigured"));
+  if (!cfg.issuer || !cfg.client_id || !cfg.server) throw new Error(i18n.t("login.unconfigured"));
   settings = { issuer: cfg.issuer, client_id: cfg.client_id, server: serverURL(cfg.server, window.location.href).href };
   return settings;
 }
@@ -44,7 +54,7 @@ export async function config(): Promise<ConsoleConfig> {
 export type Query = Record<string, string | number | undefined>;
 
 // onForbidden is told when coffer refuses a call with 403, as whoever is
-// signed in may have stopped being a manager; App sets it.
+// signed in may have stopped being a manager; App and embed.tsx set it.
 let forbidden = () => {};
 export const onForbidden = (tell: () => void) => {
   forbidden = tell;
@@ -55,9 +65,9 @@ export const onForbidden = (tell: () => void) => {
 async function request<T>(method: string, path: string, { body, query, key }: { body?: unknown; query?: Query; key?: string } = {}): Promise<T> {
   let token: string;
   try {
-    token = await ward.bearer();
+    token = await bearer();
   } catch (e) {
-    throw e instanceof SessionOver ? new ApiError(401, "", i18next.t("login.expired")) : e;
+    throw e instanceof SessionOver ? new ApiError(401, "", i18n.t("login.expired")) : e;
   }
   const url = new URL(path.replace(/^\//, ""), settings.server);
   for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
@@ -77,7 +87,7 @@ async function reach(url: URL, init: RequestInit): Promise<Response> {
   try {
     return await fetch(url, init);
   } catch (e) {
-    throw new Error(i18next.t("errors.unreachable"), { cause: e });
+    throw new Error(i18n.t("errors.unreachable"), { cause: e });
   }
 }
 
@@ -95,7 +105,7 @@ function refusal(status: number, text: string): ApiError {
     // Not coffer's own answer, such as a proxy's.
   }
   const key = `errors.${status}`;
-  const said = i18next.exists(key) ? i18next.t(key as "errors.403") : i18next.t("errors.other", { status });
+  const said = i18n.exists(key) ? i18n.t(key as "errors.403") : i18n.t("errors.other", { status });
   return new ApiError(status, code, (status === 400 || status === 409 || status === 422) && detail ? detail : said);
 }
 
@@ -122,7 +132,7 @@ export async function me(): Promise<Me> {
   try {
     return await request<Me>("GET", "/v1/me");
   } catch (e) {
-    throw e instanceof ApiError && e.status === 403 ? new ApiError(401, e.code, i18next.t("login.refused")) : e;
+    throw e instanceof ApiError && e.status === 403 ? new ApiError(401, e.code, i18n.t("login.refused")) : e;
   }
 }
 

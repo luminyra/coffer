@@ -198,6 +198,20 @@
     "read": "Reads",
     "write": "Writes"
   },
+  "embedded": {
+    "check": "Check them",
+    "done": "Nothing waits for a decision, and no call failed lately.",
+    "failed_one": "Failed, {{count}} day",
+    "failed_other": "Failed, {{count}} days",
+    "failures_one": "{{shown}} call failed lately",
+    "failures_other": "{{shown}} calls failed lately",
+    "last": "The last one",
+    "of": "Credentials of: {{name}}",
+    "oldest": "The oldest was asked for",
+    "see": "Show them",
+    "unknown_one": "{{shown}} call with an unknown outcome",
+    "unknown_other": "{{shown}} calls with an unknown outcome"
+  },
   "errors": {
     "400": "coffer did not accept the request.",
     "401": "Your session has ended. Sign in again.",

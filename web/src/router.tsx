@@ -1,6 +1,7 @@
+import type { RouterPlace } from "@luminyra/console/embed";
 import { NotFound } from "@luminyra/console/not-found";
 import type { QueryClient } from "@tanstack/react-query";
-import { createHashHistory, createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
+import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { AuthenticatedLayout } from "@/components/layout/authenticated-layout";
@@ -43,17 +44,21 @@ const routeTree = root.addChildren([
   }),
 ]);
 
-export const router = createRouter({
+// makeRouter makes the router of these pages, for a history and the part of the
+// address before them.
+export const makeRouter = (at: RouterPlace) => createRouter({
   routeTree,
-  history: createHashHistory(),
-  // App passes the session and query client as it renders the router.
+  ...at,
+  // Whoever renders the router passes the session and query client.
   context: { session: undefined!, queryClient: undefined! },
   defaultPreload: "intent",
   scrollRestoration: true,
 });
 
+export type Router = ReturnType<typeof makeRouter>;
+
 declare module "@tanstack/react-router" {
   interface Register {
-    router: typeof router;
+    router: Router;
   }
 }

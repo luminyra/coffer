@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { nav, within } from "@/components/layout/nav";
 import { useSession } from "@/context/session";
 import { approvalsQuery, organizationsQuery, pageSize } from "@/lib/queries";
+import { switches } from "@/lib/ward";
 
 // OrganizationSwitcher picks whose credentials the pages are about: an
 // organization's, or one's own.
@@ -69,5 +70,5 @@ export function AppSidebar() {
       ...(item.label === "approvals" && { count: waiting, countLabel: waiting >= pageSize ? t("nav.waitingMore", { count: waiting }) : t("nav.waiting", { count: waiting }) }),
     })),
   }));
-  return <Sidebar tagline={t("nav.tagline")} head={<OrganizationSwitcher />} groups={groups} />;
+  return <Sidebar tagline={t("nav.tagline")} head={switches() && <OrganizationSwitcher />} groups={groups} />;
 }
