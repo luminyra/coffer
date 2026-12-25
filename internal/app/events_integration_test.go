@@ -282,6 +282,8 @@ const (
 	leaver = "machine_0198c0de-0000-7000-8000-00000000000b"
 	unsure = "machine_0198c0de-0000-7000-8000-00000000000c"
 	appKey = "sk_app"
+	// newcomer was made after the others.
+	newcomer = "0198c0df-0000-7000-8000-00000000000d"
 )
 
 // fakeWard answers as Ward does to who has the app's key: that it has those
@@ -317,7 +319,7 @@ func fakeWard(t *testing.T, there ...string) *httptest.Server {
 // somebody whose deletion coffer never heard of.
 func TestDeletePrincipals(t *testing.T) {
 	key, url := safe.GenerateKey(), casktest.URL(t, "COFFER_TEST_DATABASE_URL")
-	ward, empty := fakeWard(t, stays), fakeWard(t)
+	ward, old, empty := fakeWard(t, stays, newcomer), fakeWard(t, stays), fakeWard(t)
 	file := t.TempDir() + "/coffer.toml"
 	run := func(ward *httptest.Server, key2 string, args ...string) (string, error) {
 		t.Helper()
@@ -337,7 +339,7 @@ func TestDeletePrincipals(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 	seedExpired(t, db)
-	for n, id := range []string{stays, leaver, unsure} {
+	for n, id := range []string{stays, leaver, unsure, newcomer} {
 		if _, err := db.Exec(t.Context(), `INSERT INTO invocations (id, tenant, actor, actor_name, request_id, action, action_version, effect, credential, version, grantor, params, digest, state)
   VALUES (@id, 'app/org/org', @actor, 'robot', 'k', 'github.issues.comment', 1, 'write', '0198c0de-0000-7000-8000-000000000001', 1, 'alice', '{}', repeat('0', 64), 'waiting')`,
 			cask.Args{"id": fmt.Sprintf("0198c0de-0000-7000-8000-0000000001%02d", n), "actor": id}); err != nil {
@@ -361,6 +363,10 @@ func TestDeletePrincipals(t *testing.T) {
 	}
 	if _, err := run(empty, appKey, "app", "-yes"); err == nil {
 		t.Error("went on though Ward has nobody")
+	}
+	// Restored from a backup, Ward lacks whoever signed up since.
+	if out, err := run(old, appKey, "app", "-yes"); !errors.Is(err, leavers.ErrOldWard) || !strings.Contains(out, newcomer) {
+		t.Errorf("a Ward with old data: %q, %v", out, err)
 	}
 	if out, err := run(ward, appKey, "app", stays, "machine_9", "0198c0de-0000-7000-8000-00000000000f", "-yes"); err != nil {
 		t.Errorf("nobody to delete: %q, %v", out, err)

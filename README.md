@@ -166,8 +166,11 @@ It takes nobody for deleted whom Ward does not say to be gone, by the [rules all
 - Ward has to confirm that the key is this app's. It asks at `ward_origin`.
 - Only an ID as Ward makes them is asked about: a UUID in lower case, or `machine_` and one. Others are left alone.
 - Only Ward's own answer `USER_NOT_FOUND` or `MACHINE_NOT_FOUND` counts. Any other answer leaves the ID unclear: it is named, nothing is done about it, and the command exits with 1. Run it again.
-- When Ward knows not a single one of the app's, it stops, since then more likely something else is wrong.
+- When Ward knows not a single one of the app's, it stops, also for IDs you name, since then more likely something else is wrong.
+- When somebody whom Ward does not have was made after everyone whom it has, it lists them and stops: Ward may run on old data. If it does not, and it was the newest who left, name their IDs to delete them.
 - An ID that Coffer has nothing of is skipped, and an app it has never seen is refused.
+
+**After Ward was restored from a backup, do not use `-yes`** before you compared the lines, which say when each ID was made: Ward does not know who signed up between the backup and the restore, and they are not deleted. With `-yes`, their secrets would be destroyed. Once somebody signs up at the restored Ward, the check of when they were made no longer notices. Nor use it with the address of a Ward that is not the live one, such as a copy for tests.
 
 ## The web console
 
