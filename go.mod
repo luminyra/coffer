@@ -6,16 +6,16 @@ require (
 	github.com/luminyra/cask v0.8.1-0.20261225174731-037a36354a58
 	github.com/luminyra/cask/casktest v0.1.0
 	github.com/luminyra/cask/postgres v0.0.0-20261225174731-037a36354a58
-	github.com/luminyra/codec v0.7.0
+	github.com/luminyra/codec v0.7.1-0.20261225164310-46bae9676e8c
 	github.com/luminyra/coffer/event v0.0.0-20261225151041-8d801a865aca
 	github.com/luminyra/coffer/sdk v0.2.4-0.20261225154858-db9671fb18be
 	github.com/luminyra/conc v0.6.0
-	github.com/luminyra/conf v0.6.0
+	github.com/luminyra/conf v0.6.1-0.20261225175247-f4a19684f57d
 	github.com/luminyra/disc v0.6.0
 	github.com/luminyra/disc/consul v0.6.0
 	github.com/luminyra/dock v0.3.0
 	github.com/luminyra/dove v0.6.0
-	github.com/luminyra/dove/nats v0.9.0
+	github.com/luminyra/dove/nats v0.9.1-0.20261225175347-7bd5342e9098
 	github.com/luminyra/dove/outbox v0.6.0
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/ioc v0.4.1
@@ -25,7 +25,7 @@ require (
 	github.com/luminyra/obs/otelresil v0.3.1
 	github.com/luminyra/obs/oteltick v0.1.2
 	github.com/luminyra/obs/oteltrans v0.5.0
-	github.com/luminyra/obs/telemetry v0.10.0
+	github.com/luminyra/obs/telemetry v0.10.1-0.20261225174152-d5a84b641bb4
 	github.com/luminyra/resil v0.8.0
 	github.com/luminyra/seal v0.10.0
 	github.com/luminyra/sl v0.7.1

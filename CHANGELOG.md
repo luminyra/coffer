@@ -60,6 +60,8 @@ Coffer performs described actions instead of one built-in operation, and decides
 - A result that holds the credential in URL, HTML, hex or base64 form is withheld, too.
 - A ciphertext is bound to the credential's provider and kind.
 - The audit of each tenant is a hash chain, and refusals reach the tenant that owns the machine. The check notices tenants whose events are gone and events outside the chain.
+- The configuration that coffer logs as it starts hides `events.nats.url` and `ward.events.nats.url`, which it showed with their passwords, and the user, password and query of any other address, such as the token in the URL of an app's webhook. An error about the configuration no longer quotes a value that is malformed or lacks its quotation marks, which may be a secret.
+- **Breaking:** `telemetry.otlp_endpoint` must be `host:port` or a gRPC target such as `dns:///collector:4317`; one with `http://`, `https://` or a password is refused at the start, without quoting it. A NATS URL needs a scheme or a port, as in `nats://nats` or `nats:4222`: a password in its place was looked up as the name of a server, and the log told it.
 
 ## [0.11.3] - 2026-12-23
 
