@@ -7,6 +7,9 @@
 // SDK gets. A manager calls Register, Grant, Approvals, Approve and the
 // rest.
 //
+// An app that wants to hear of approvals gives its functions to Events, and
+// receives them by webhook, with Webhook, or over NATS, with NewConsumer.
+//
 // The package is named coffer and its path ends in sdk, so import it by
 // name:
 //

@@ -17,9 +17,9 @@ The module depends on the standard library and dove's event envelope alone.
 
 ```json
 {"type":"approval.requested","timestamp":"2026-12-25T13:00:00Z","data":{
-  "appId":"0193…","userId":"machine_…","ownerId":"user_…","organizationId":"org_…",
+  "appId":"0193…","userId":"machine_…","ownerId":"0192…","organizationId":"0193…",
   "invocationId":"0194…","action":"github.issues.comment","effect":"write",
-  "credentialId":"0193…","credentialName":"release-bot","grantorId":"user_…",
+  "credentialId":"0193…","credentialName":"release-bot","grantorId":"0192…",
   "requestTime":"2026-12-25T13:00:00Z","expireTime":"2026-12-26T13:00:00Z",
   "url":"https://coffer.example.com/#/approvals/0194…"}}
 ```
