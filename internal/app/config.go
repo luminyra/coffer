@@ -151,7 +151,7 @@ func (c Config) validateEvents() error {
 	e, h := c.Events, c.Webhooks
 	return veto.All(
 		veto.When(e.Enabled, veto.All(
-			veto.Field("events.nats.url", e.NATS.URL, veto.Required),
+			veto.Field("events.nats.url", e.NATS.URL, veto.Required, dovenats.CheckURL),
 			veto.Field("events.stream", e.Stream, veto.Required),
 			veto.Field("events.subject_prefix", e.SubjectPrefix, subjectPrefix),
 			veto.Field("events.max_age", e.MaxAge, positive),
@@ -267,7 +267,7 @@ func (c Config) validateWard() error {
 			return nil
 		}),
 		veto.When(e.Enabled, veto.All(
-			veto.Field("ward.events.nats.url", e.NATS.URL, veto.Required),
+			veto.Field("ward.events.nats.url", e.NATS.URL, veto.Required, dovenats.CheckURL),
 			veto.Field("ward.events.stream", e.Stream, veto.Required),
 			veto.Field("ward.events.subject_prefix", e.SubjectPrefix, subjectPrefix),
 			veto.Field("ward.events.group", e.Group, func(s string) error {

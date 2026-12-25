@@ -70,6 +70,8 @@ webhook = { url = "not checked", secrets = ["nope"], types = ["x"] }
 		"not an app ID":    {"[[apps]]\nid = \"a/b\"\n", "apps"},
 		"a wide subject":   {"[events]\nenabled = true\nsubject_prefix = \"coffer.>\"\n", "events.subject_prefix"},
 		"no stream":        {"[events]\nenabled = true\nstream = \"\"\n", "events.stream"},
+		"a NATS host":      {"[events]\nenabled = true\nnats = { url = \"nats\" }\n", "events.nats.url"},
+		"ward's NATS host": {"[ward.events]\nenabled = true\nnats = { url = \"nats\" }\n", "ward.events.nats.url"},
 		"no NATS":          {"[events]\nenabled = true\nnats = { url = \"\" }\n", "events.nats.url"},
 		"no concurrency":   {"[events]\nenabled = true\nconcurrency = 0\n", "events.concurrency"},
 		"no lifetime":      {"[webhooks]\nlifetime = \"0s\"\n", "webhooks.lifetime"},
