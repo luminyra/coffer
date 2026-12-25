@@ -94,6 +94,84 @@ A grant that lets its subject write without approval comes back with a `warning`
 
 A registration, a grant and the lists behave as you would expect of an API: `Idempotency-Key` on the first two, `limit` and `cursor` on lists. Errors are `application/problem+json`.
 
+## Being told of approvals
+
+Coffer tells other services when an invocation waits for a manager and what became of it, so that nobody has to look at the console to find out. Both ways are off by default and can be on together:
+
+- **NATS JetStream**, with `[events]`: on `coffer.events.<app>.<type>`, in the stream `COFFER_EVENTS`, which Coffer creates when it is missing.
+- **Webhooks**, signed as [Standard Webhooks](https://www.standardwebhooks.com) describes, to the endpoint of each app in `[[apps]]`. A delivery that fails is repeated for up to `webhooks.lifetime`. Internal addresses are refused unless `webhooks.allow_private_networks` is set.
+
+| Type | When |
+|---|---|
+| `approval.requested` | An invocation waits for a manager, for the first time or again. |
+| `approval.approved` | A manager approved it. It runs once its caller repeats the call. |
+| `approval.denied` | A manager refused it, or took an approval back before it was used. |
+| `approval.expired` | Nobody decided in time, or, with `deciderId`, the approval was not used in time. It comes up to a minute after `expireTime`. |
+| `approval.canceled` | Ward deleted the caller, and [what they asked for](#when-ward-deletes-somebody) went with them. |
+
+An event says who asks, for which action, with which credential by its name, who made the grant, who decided, until when, and where to look. It never has a secret, a token, a parameter, a result or the text of a reason: whoever receives it sends people to `url`. An event commits with its change and has the same ID and body both ways. It may arrive more than once, so drop an ID already handled. [event/README.md](event/README.md) has the fields and whom to notify. In Go, the SDK gives each to a function:
+
+```go
+events := coffer.Events{ApprovalRequested: func(ctx context.Context, m event.Message[event.ApprovalData]) error {
+	return notify(ctx, m.ID, m.Data.GrantorID, m.Data.URL)
+}}
+handler, err := coffer.Webhook{Events: events, Secrets: secrets}.Handler() // or coffer.NewConsumer over NATS
+```
+
+```toml
+[events]
+enabled = true
+nats = { url = "nats://nats:4222" }
+
+[[apps]]
+id = "app_..."
+webhook = { enabled = true, url = "https://app.example/hooks/coffer", secrets = ["whsec_..."], types = ["approval.*"] }
+```
+
+## When Ward deletes somebody
+
+Coffer hears of deleted users and machines with `[ward.events]`, over NATS JetStream, or `[ward.webhook]`, on the internal listener, or both. Without either it warns at startup; a deleted caller is refused all the same, but what Coffer keeps for them stays. It needs a Ward whose events are on their app's subject, `ward.events.<app>.<type>`.
+
+- Grants to them are deleted, and so are their invocations that wait or were approved and have not run. Whoever heard of such a request hears `approval.canceled`. Results that only they could read are removed.
+- Grants they made to others are revoked, since nobody vouches for them any longer. A manager who stays can make them anew.
+- In a deleted user's own tenant, all grants go, the credentials are disabled and their secrets destroyed. An organization's credentials stay, whoever registered them.
+- The record of what ran stays, and so does the audit, which has each of these steps with the actor `ward` and the reason `principal_deleted`.
+
+The parameters of what ran stay until COFFER_RETENTION_PARAMS is over, like everybody's.
+
+Afterwards nothing can be granted to them or registered by them, even with an answer of Ward from before the deletion. The secrets stay valid at their provider: revoke them there.
+
+```toml
+[ward.events]
+enabled = true
+nats = { url = "nats://nats:4222" }
+```
+
+**Deletions that Coffer never heard of**, from before you turned either on or during an outage longer than Ward keeps its events, leave nothing usable: Ward no longer vouches for the caller or the grantor. But what is stored stays, the secrets of a user's own tenant included. Coffer finds them by asking Ward about everybody it keeps something of, one app at a time. Give it a secret key of the app at Ward, which `coffer principal delete` alone uses:
+
+```toml
+[ward]
+secret_keys = { "0198c0de-…" = "sk_…" }  # by the app's ID
+```
+
+```sh
+coffer principal delete APP -config coffer.toml        # who was deleted, and what each still has; changes nothing
+coffer principal delete APP -yes -config coffer.toml   # asks again, and removes it, for good
+```
+
+IDs after the app limit it to these. It does what the event would have done, and can be repeated. Nothing undoes it: the secrets are destroyed.
+
+It takes nobody for deleted whom Ward does not say to be gone, by the [rules all services share](https://github.com/luminyra/ward/tree/main/sdk/leavers):
+
+- Ward has to confirm that the key is this app's. It asks at `ward_origin`.
+- Only an ID as Ward makes them is asked about: a UUID in lower case, or `machine_` and one. Others are left alone.
+- Only Ward's own answer `USER_NOT_FOUND` or `MACHINE_NOT_FOUND` counts. Any other answer leaves the ID unclear: it is named, nothing is done about it, and the command exits with 1. Run it again.
+- When Ward knows not a single one of the app's, it stops, also for IDs you name, since then more likely something else is wrong.
+- When somebody whom Ward does not have was made after everyone whom it has, it lists them and stops: Ward may run on old data. If it does not, and it was the newest who left, name their IDs to delete them.
+- An ID that Coffer has nothing of is skipped, and an app it has never seen is refused.
+
+**After Ward was restored from a backup, do not use `-yes`** before you compared the lines, which say when each ID was made: Ward does not know who signed up between the backup and the restore, and they are not deleted. With `-yes`, their secrets would be destroyed. Once somebody signs up at the restored Ward, the check of when they were made no longer notices. Nor use it with the address of a Ward that is not the live one, such as a copy for tests.
+
 ## The web console
 
 [`web/`](web) is a static site for managers, built and deployed apart from Coffer, in English and Simplified Chinese:
@@ -137,7 +215,7 @@ Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at
 | COFFER_KEYS | Seal Safe keyring, space-separated id:base64 values with 32 random bytes per key; encrypts secrets and results |
 | COFFER_DIGEST_KEY | separate stable 32-byte base64 key for registration fingerprints |
 | COFFER_ADDR | API address, default 127.0.0.1:8174 |
-| COFFER_INTERNAL_ADDR | `/livez`, `/readyz` and `/metrics`, default 127.0.0.1:8175 |
+| COFFER_INTERNAL_ADDR | `/livez`, `/readyz`, `/metrics` and Ward's webhook, default 127.0.0.1:8175 |
 | COFFER_MCP_ENABLED | serve MCP at `/mcp`, default false |
 | COFFER_MCP_HOSTS | host names MCP clients use; needed behind a proxy on the same machine |
 | COFFER_CONSOLE_URL | where managers decide; waiting agents get a link under it |
@@ -146,6 +224,10 @@ Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at
 | COFFER_LIMITS_PER_CREDENTIAL | provider requests with one credential, default `300/1m burst=300` |
 | COFFER_RETENTION_RESULTS | how long results are kept, default 168h |
 | COFFER_RETENTION_PARAMS | how long parameters are kept, default 2160h |
+| COFFER_EVENTS_ENABLED, COFFER_EVENTS_NATS_URL | publish [the events of approvals](#being-told-of-approvals) to NATS JetStream, default false |
+| COFFER_WARD_EVENTS_ENABLED, COFFER_WARD_EVENTS_NATS_URL | hear of [whom Ward deletes](#when-ward-deletes-somebody) over NATS JetStream, default false |
+| COFFER_WARD_WEBHOOK_SECRETS | hear of the same by Ward's webhook, at `/hooks/ward` of the internal listener |
+| `ward.secret_keys`, in the file | the apps' secret keys at Ward, for [`coffer principal delete`](#when-ward-deletes-somebody) alone |
 | COFFER_TELEMETRY_OTLP_ENDPOINT | optional OTLP/gRPC collector |
 
 Each setting can also come from a flag or from the TOML file that `-config` or COFFER_CONFIG names. `coffer -h` lists them all and marks the secret ones, which the startup log redacts. `coffer check` validates the configuration and exits.

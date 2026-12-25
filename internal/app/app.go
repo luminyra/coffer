@@ -28,6 +28,7 @@ import (
 	"github.com/luminyra/srv"
 	"github.com/luminyra/tick"
 	"github.com/luminyra/ward/authz"
+	ward "github.com/luminyra/ward/sdk"
 	"github.com/luminyra/writ"
 	"github.com/luminyra/writ/otelwrit"
 )
@@ -89,7 +90,7 @@ func VerifyAudit(ctx context.Context, args []string, o Options) (int64, error) {
 		return 0, err
 	}
 	defer db.Close()
-	s, err := newServer(ctx, cfg, db, nobody{})
+	s, err := newServer(ctx, cfg, db, nobody{}, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -118,7 +119,7 @@ func Rekey(ctx context.Context, args []string, o Options) (int, error) {
 		return 0, err
 	}
 	defer db.Close()
-	s, err := newServer(ctx, cfg, db, nobody{})
+	s, err := newServer(ctx, cfg, db, nobody{}, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -149,9 +150,10 @@ func open(cfg Config, hook cask.Hook) (*cask.DB, error) {
 }
 
 // newServer creates or updates the schema and returns the credential
-// server, which asks ward and wraps its commands in layers. Validate has
+// server, which asks people who is calling, tells others of approvals as
+// events says, and wraps its commands in layers. Validate has
 // checked the keys.
-func newServer(ctx context.Context, cfg Config, db *cask.DB, ward coffer.Identity, layers ...writ.Layer) (*coffer.Server, error) {
+func newServer(ctx context.Context, cfg Config, db *cask.DB, people coffer.Identity, events *coffer.EventOptions, layers ...writ.Layer) (*coffer.Server, error) {
 	keys, err := safe.ParseKeyring(cfg.Keys)
 	if err != nil {
 		return nil, srv.UsageError(errors.New("keys: invalid keyring"))
@@ -165,7 +167,7 @@ func newServer(ctx context.Context, cfg Config, db *cask.DB, ward coffer.Identit
 		mcp = &coffer.MCPOptions{Hosts: cfg.MCP.Hosts, Version: srv.Version()}
 	}
 	s, err := coffer.New(ctx, coffer.Options{
-		DB: db, Identity: ward, Keys: keys, DigestKey: digest, Layers: layers,
+		DB: db, Identity: people, Keys: keys, DigestKey: digest, Events: events, Layers: layers,
 		PerCaller: cfg.Limits.PerCaller, PerCredential: cfg.Limits.PerCredential,
 		Retention: coffer.Retention(cfg.Retention), ConsoleURL: cfg.ConsoleURL, CORSOrigins: cfg.CORSOrigins, MCP: mcp,
 	})
@@ -204,28 +206,13 @@ func register(c *ioc.Container, cfg Config, o Options, logger *slog.Logger) {
 	})
 	c.Provide(func(c *ioc.Container) (membership, error) {
 		cfg := c.Need[Config]()
-		d, a, err := consul.Join(cfg.Discovery, "coffer", map[string]string{disc.MetaProtocol: "http"}, c.Need[*slog.Logger]())
-		if err != nil {
-			return membership{}, srv.UsageError(fmt.Errorf("discovery: %w", err))
-		}
-		id, err := workload.New(cfg.Identity, "coffer", c.Need[*slog.Logger]())
-		if err != nil {
-			return membership{}, srv.UsageError(fmt.Errorf("identity: %w", err))
-		}
-		return membership{d, a, id}, nil
+		return join(cfg, c.Need[*slog.Logger]())
 	})
 	// Ward's principal lookups, by name and with coffer's identity when they
 	// are configured.
 	c.Provide(func(c *ioc.Container) (*oteltrans.HTTPClient, error) {
 		cfg, m, ins := c.Need[Config](), c.Need[membership](), c.Need[*telemetry.Instruments]()
-		client, err := oteltrans.NewHTTPClient(ins, oteltrans.HTTPConfig{
-			Name: "ward", Target: cfg.WardOrigin, Discoverer: m.discoverer, Identity: m.identity,
-			Timeout: 5 * time.Second, Metrics: otelresil.New(ins),
-		})
-		if err != nil {
-			return nil, srv.UsageError(fmt.Errorf("ward_origin: %w", err))
-		}
-		return client, nil
+		return wardClient(cfg, m, ins)
 	})
 	c.Provide(newService)
 }
@@ -239,6 +226,31 @@ type membership struct {
 	identity   *workload.Identity
 }
 
+// join makes coffer's place among the services, without announcing it yet.
+func join(cfg Config, logger *slog.Logger) (membership, error) {
+	d, a, err := consul.Join(cfg.Discovery, "coffer", map[string]string{disc.MetaProtocol: "http"}, logger)
+	if err != nil {
+		return membership{}, srv.UsageError(fmt.Errorf("discovery: %w", err))
+	}
+	id, err := workload.New(cfg.Identity, "coffer", logger)
+	if err != nil {
+		return membership{}, srv.UsageError(fmt.Errorf("identity: %w", err))
+	}
+	return membership{d, a, id}, nil
+}
+
+// wardClient returns the client of Ward's HTTP API.
+func wardClient(cfg Config, m membership, ins *telemetry.Instruments) (*oteltrans.HTTPClient, error) {
+	client, err := oteltrans.NewHTTPClient(ins, oteltrans.HTTPConfig{
+		Name: "ward", Target: cfg.WardOrigin, Discoverer: m.discoverer, Identity: m.identity,
+		Timeout: 5 * time.Second, Metrics: otelresil.New(ins),
+	})
+	if err != nil {
+		return nil, srv.UsageError(fmt.Errorf("ward_origin: %w", err))
+	}
+	return client, nil
+}
+
 // Service is the assembled coffer process: the internal listener first, so
 // that coffer answers /livez while it migrates, then the schema and the
 // credential API.
@@ -249,9 +261,13 @@ type Service struct {
 func newService(c *ioc.Container) (*Service, error) {
 	cfg, logger, ins := c.Need[Config](), c.Need[*slog.Logger](), c.Need[*telemetry.Instruments]()
 	db, m, client := c.Need[*cask.DB](), c.Need[membership](), c.Need[*oteltrans.HTTPClient]()
-	ward, err := authz.NewClientWith(client.Origin, client.Client)
+	people, err := authz.NewClientWith(client.Origin, client.Client)
 	if err != nil {
 		return nil, srv.UsageError(fmt.Errorf("ward_origin: %w", err))
+	}
+	out, err := newOutbound(cfg, db, ins, logger)
+	if err != nil {
+		return nil, err
 	}
 	life := cfg.Lifecycle
 	life.Logger = logger
@@ -265,11 +281,18 @@ func newService(c *ioc.Container) (*Service, error) {
 	}
 	lifecycle.Check("postgres", db.Ping)
 
+	var deleter deleter
 	addrs := map[string]func() net.Addr{}
 	if !cfg.Internal.Disabled {
-		internal := lifecycle.InternalServer(cfg.Internal.Addr, map[string]http.Handler{
-			"GET /metrics": ins.PrometheusHandler(),
-		})
+		routes := map[string]http.Handler{"GET /metrics": ins.PrometheusHandler()}
+		if hook := cfg.Ward.Webhook; hook.configured() {
+			h, err := ward.Webhook{Events: deletions(&deleter), Secrets: hook.Secrets, AppSecrets: hook.AppSecrets, Logger: logger}.Handler()
+			if err != nil {
+				return nil, srv.UsageError(fmt.Errorf("ward.webhook: %w", err))
+			}
+			routes["POST "+hook.Path] = h
+		}
+		internal := lifecycle.InternalServer(cfg.Internal.Addr, routes)
 		addrs["internal"] = internal.Addr
 		lifecycle.Add(srv.Serve("internal", internal))
 	}
@@ -286,10 +309,11 @@ func newService(c *ioc.Container) (*Service, error) {
 	jobs := &tick.Scheduler{Logger: logger, Observe: oteltick.Observe(ins, nil), ShutdownTimeout: 5 * time.Second}
 	lifecycle.Add(srv.Hook("schema", func(ctx context.Context) error {
 		// Each command gets a span and writ.call.duration.
-		s, err := newServer(ctx, cfg, db, ward, otelwrit.Middleware(ins))
+		s, err := newServer(ctx, cfg, db, people, out.options, otelwrit.Middleware(ins))
 		if err != nil {
 			return err
 		}
+		deleter.Store(s)
 		schedule(jobs, ins, s, logger)
 		// The calling service, by its certificate or service token.
 		handler := m.identity.HTTP(s.Handler())
@@ -301,6 +325,20 @@ func newService(c *ioc.Container) (*Service, error) {
 		return nil
 	}, nil))
 	lifecycle.Add(srv.Worker("jobs", jobs.Run))
+	// The events after the schema, whose tables they are in.
+	if err := out.run(lifecycle); err != nil {
+		return nil, err
+	}
+	if cfg.Ward.Events.Enabled {
+		consumer, closeNATS, err := wardConsumer(cfg.Ward.Events, &deleter, logger)
+		if err != nil {
+			return nil, srv.UsageError(redactNATS("ward.events", err, cfg.Ward.Events.NATS.URL))
+		}
+		lifecycle.Add(srv.Hook("ward-nats", nil, closeNATS))
+		lifecycle.Add(srv.Serve("ward", consumer))
+	} else if !cfg.Ward.Webhook.configured() {
+		logger.Warn("coffer does not hear of whom Ward deletes, and keeps their grants and requests: set ward.events or ward.webhook")
+	}
 	server := srv.HTTP(cfg.Addr, api)
 	addrs["api"] = server.Addr
 	lifecycle.Add(srv.Serve("api", server))
@@ -334,6 +372,10 @@ func schedule(jobs *tick.Scheduler, ins *telemetry.Instruments, s *coffer.Server
 			if n > 0 {
 				logger.WarnContext(ctx, "settled invocations that never finished", slog.Int("count", n))
 			}
+			return err
+		}}),
+		oteltick.Job(ins, tick.Job{Name: "approvals.lapse", Schedule: tick.Every(time.Minute), Run: func(ctx context.Context) error {
+			_, err := s.LapseApprovals(ctx)
 			return err
 		}}),
 		oteltick.Job(ins, tick.Job{Name: "invocations.clean", Schedule: tick.Every(time.Hour), Run: func(ctx context.Context) error {

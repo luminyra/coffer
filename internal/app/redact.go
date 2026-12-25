@@ -31,3 +31,20 @@ func redact(msg string, err error, db cask.PoolConfig) error {
 	cause = passwordField.ReplaceAllString(cause, "${1}[redacted]")
 	return errors.New(msg + ": " + cause)
 }
+
+// redactNATS returns an error that reads "msg: cause" without the URL of a
+// NATS server, which may hold a password.
+func redactNATS(msg string, err error, urls string) error {
+	cause := err.Error()
+	for raw := range strings.SplitSeq(urls, ",") {
+		u, perr := url.Parse(strings.TrimSpace(raw))
+		if perr != nil || u.User == nil {
+			continue
+		}
+		cause = strings.ReplaceAll(strings.ReplaceAll(cause, raw, "[redacted]"), u.User.String(), "[redacted]")
+		if p, ok := u.User.Password(); ok && p != "" {
+			cause = strings.ReplaceAll(cause, p, "[redacted]")
+		}
+	}
+	return errors.New(msg + ": " + cause)
+}

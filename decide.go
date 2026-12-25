@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/luminyra/cask"
+	"github.com/luminyra/coffer/event"
 	"github.com/luminyra/coffer/internal/action"
 	coffersdk "github.com/luminyra/coffer/sdk"
 )
@@ -60,9 +61,9 @@ func (h decide) Handle(ctx context.Context, in decideInvocation) (coffersdk.Invo
 	default:
 		return none, refuse(coffersdk.ErrConflict, "the invocation is not waiting for a decision; it is %s", row.State)
 	}
-	decision, name := coffersdk.StateDenied, "invocation.deny"
+	decision, name, told := coffersdk.StateDenied, "invocation.deny", event.ApprovalDenied
 	if in.approve {
-		decision, name = coffersdk.StateApproved, "invocation.approve"
+		decision, name, told = coffersdk.StateApproved, "invocation.approve", event.ApprovalApproved
 		if row.Digest != in.digest {
 			return none, refuse(coffersdk.ErrConflict, "the digest is not that of the invocation; look at it again")
 		}
@@ -93,14 +94,17 @@ func (h decide) Handle(ctx context.Context, in decideInvocation) (coffersdk.Invo
 	}
 	if _, err := h.s.db.Exec(ctx, `UPDATE approvals a SET decision = @decision, decided_by = @by, decided_at = clock_timestamp(),
   expires_at = CASE WHEN @decision = 'approved' THEN LEAST(clock_timestamp() + @seconds * interval '1 second', g.expires_at) ELSE a.expires_at END
-  FROM invocations i JOIN grants g ON g.id = i.grant_id WHERE a.invocation = @id AND i.id = @id`, cask.Args{
+  FROM invocations i LEFT JOIN grants g ON g.id = i.grant_id WHERE a.invocation = @id AND i.id = @id`, cask.Args{
 		"id": in.id, "decision": decision, "by": in.caller.ID, "seconds": int64(approvedTime / time.Second),
 	}); err != nil {
 		return none, err
 	}
-	event := managerEvent(in.caller, name, "invocation", in.id, map[string]any{"digest": row.Digest})
-	event.RequestID, event.Reason = row.Request, in.reason
-	raise(ctx, event)
+	record := managerEvent(in.caller, name, "invocation", in.id, map[string]any{"digest": row.Digest})
+	record.RequestID, record.Reason = row.Request, in.reason
+	raise(ctx, record)
+	if err := h.s.tellApproval(ctx, told, in.id); err != nil {
+		return none, err
+	}
 	r, err := h.s.db.Get[invocationRow](ctx, invocationRows+" AND i.id = @id", cask.Args{"tenant": in.caller.tenant, "id": in.id})
 	if err != nil {
 		return none, err

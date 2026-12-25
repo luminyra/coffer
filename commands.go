@@ -19,7 +19,7 @@ import (
 //	layers...                                  // the caller's, such as otelwrit's middleware
 //	writ.Log(logger, writ.RefusedWhen(refused)) // refusals at info, failures at error
 //	writ.Validate()                            // the input's Validate
-//	writ.CommitTo(db, s.auditSink)             // one transaction, with its audit events
+//	writ.CommitTo(db, s.auditSink, ...)        // one transaction, with its audit events and those for others
 //
 // A handler changes state in the transaction of its context and records
 // what it did as events: the credential aggregate records its own, and the
@@ -48,13 +48,15 @@ type commands struct {
 	resolve  writ.Command[resolveInvocation, coffersdk.Invocation]
 	sweep    writ.Command[sweepPending, int]
 	reseal   writ.Command[resealValue, bool]
+	lapse    writ.Command[lapseApprovals, int]
+	forget   writ.Command[deletePrincipal, int]
 }
 
-func (s *Server) buildCommands(layers []writ.Layer) {
+func (s *Server) buildCommands(layers []writ.Layer, events *EventOptions) {
 	chain := append(slices.Clone(layers),
 		writ.Log(slog.Default(), writ.RefusedWhen(refused)),
 		writ.Validate(),
-		writ.CommitTo(s.db, s.auditSink),
+		writ.CommitTo(s.db, append([]writ.Sink{s.auditSink}, events.sinks(s.db)...)...),
 	)
 	s.cmd = commands{
 		register: writ.NewCommand("credentials.Register", register{s}, chain...),
@@ -70,6 +72,8 @@ func (s *Server) buildCommands(layers []writ.Layer) {
 		resolve:  writ.NewCommand("invocations.Resolve", resolve{s}, chain...),
 		sweep:    writ.NewCommand("invocations.Sweep", sweep{s}, chain...),
 		reseal:   writ.NewCommand("credentials.Reseal", reseal{s}, chain...),
+		lapse:    writ.NewCommand("approvals.Lapse", lapse{s}, chain...),
+		forget:   writ.NewCommand("principals.Delete", forget{s}, chain...),
 	}
 }
 

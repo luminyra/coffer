@@ -32,10 +32,10 @@ const invocationRows = `SELECT i.id::text, i.request_id AS request, i.action, i.
   i.created_at, i.started_at, i.finished_at,
   CASE WHEN i.result_expires_at > clock_timestamp() THEN COALESCE(i.result, '') ELSE '' END AS result,
   COALESCE(i.result_expires_at <= clock_timestamp(), false) AS result_expired,
-  i.actor, i.actor_name, i.grantor, i.grant_id::text AS "grant", COALESCE(i.params::text, '') AS params, i.upstream_id, COALESCE(i.status, 0) AS status,
-  g.constraints, i.digest, COALESCE(a.decided_by, '') AS decided_by, a.expires_at AS approval_expires_at, a.decided_at,
+  i.actor, i.actor_name, i.grantor, COALESCE(i.grant_id::text, '') AS "grant", COALESCE(i.params::text, '') AS params, i.upstream_id, COALESCE(i.status, 0) AS status,
+  COALESCE(g.constraints, '{}') AS constraints, i.digest, COALESCE(a.decided_by, '') AS decided_by, a.expires_at AS approval_expires_at, a.decided_at,
   COALESCE(r.finding, '') AS finding, COALESCE(r.evidence_ref, '') AS evidence, COALESCE(r.reviewer, '') AS reviewer, r.reviewed_at
-  FROM invocations i JOIN credentials c ON c.id = i.credential JOIN grants g ON g.id = i.grant_id
+  FROM invocations i JOIN credentials c ON c.id = i.credential LEFT JOIN grants g ON g.id = i.grant_id
   JOIN credential_versions v ON v.credential = c.id AND v.version = c.current_version
   LEFT JOIN approvals a ON a.invocation = i.id LEFT JOIN invocation_reviews r ON r.invocation = i.id
   WHERE i.tenant = @tenant`
@@ -49,10 +49,7 @@ func (s *Server) viewInvocation(r invocationRow, manager bool) coffersdk.Invocat
 		Credential: r.Credential, State: r.State, Reason: r.Reason, ResultExpired: r.ResultExpired,
 		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt.Time, FinishedAt: r.FinishedAt.Time}
 	if r.State == coffersdk.StateWaiting || r.State == coffersdk.StateApproved {
-		out.Approval = &coffersdk.Approval{Digest: r.Digest, ExpiresAt: r.ApprovalExpiresAt.Time}
-		if s.consoleURL != "" {
-			out.Approval.URL = s.consoleURL + "/#/approvals/" + url.PathEscape(r.ID)
-		}
+		out.Approval = &coffersdk.Approval{Digest: r.Digest, ExpiresAt: r.ApprovalExpiresAt.Time, URL: s.approvalURL(r.ID)}
 	}
 	if !manager {
 		return out
@@ -91,6 +88,15 @@ func (s *Server) viewInvocation(r invocationRow, manager bool) coffersdk.Invocat
 		out.Review = &coffersdk.Review{Finding: r.Finding, Evidence: r.Evidence, Reviewer: r.Reviewer, ReviewedAt: r.ReviewedAt.Time}
 	}
 	return out
+}
+
+// approvalURL is where a manager decides about an invocation, empty when
+// coffer does not know its console.
+func (s *Server) approvalURL(id string) string {
+	if s.consoleURL == "" {
+		return ""
+	}
+	return s.consoleURL + "/#/approvals/" + url.PathEscape(id)
 }
 
 // hidden points out the characters in texts that a reader may not see. It
