@@ -29,7 +29,7 @@ require (
 	github.com/luminyra/resil v0.8.0
 	github.com/luminyra/seal v0.10.0
 	github.com/luminyra/sl v0.7.1
-	github.com/luminyra/srv v0.9.0
+	github.com/luminyra/srv v0.10.0
 	github.com/luminyra/tick v0.4.0
 	github.com/luminyra/trans v0.8.0
 	github.com/luminyra/veto v0.4.0
