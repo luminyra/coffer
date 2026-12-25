@@ -3,6 +3,10 @@
 //	coffer [-config coffer.toml]        serve
 //	coffer rekey [-config coffer.toml]  seal every secret and result under the first key
 //	coffer verify-audit [-config coffer.toml]  check the audit's hash chains
+//	coffer principal delete APP [ID...] [-yes] [-config coffer.toml]
+//	                                    list the users and machines whom Ward deleted
+//	                                    without coffer hearing of it, and with -yes
+//	                                    remove what is kept for them, for good
 //	coffer check [-config coffer.toml]  validate the configuration and exit
 //	coffer version                      print the version
 //
@@ -12,6 +16,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -46,6 +51,11 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 		}
 		_, err = fmt.Fprintf(stdout, "verified %d events\n", count)
 		return err
+	case "principal":
+		if len(args) < 2 || args[1] != "delete" {
+			return srv.UsageError(errors.New("usage: coffer principal delete APP [ID...] [-yes] [flags]"))
+		}
+		return app.DeletePrincipals(ctx, args[2:], o, stdout)
 	case "check":
 		if _, err := app.Load(args[1:], lookup, stdout); err != nil {
 			return err

@@ -77,6 +77,8 @@ type Options struct {
 	CORSOrigins []string
 	// MCP, when not nil, serves the actions as MCP tools at /mcp.
 	MCP *MCPOptions
+	// Events, when not nil, tells others of approvals.
+	Events *EventOptions
 	// Layers wrap every command, outermost first, outside coffer's own log,
 	// validation and transaction layers: otelwrit's middleware, for one.
 	Layers []writ.Layer
@@ -134,7 +136,7 @@ func New(ctx context.Context, o Options) (*Server, error) {
 	if s.readers, err = newReaders(s.identify); err != nil {
 		return nil, err
 	}
-	s.buildCommands(o.Layers)
+	s.buildCommands(o.Layers, o.Events)
 	if o.MCP != nil {
 		if s.mcp, err = s.mcpHandler(*o.MCP); err != nil {
 			return nil, err

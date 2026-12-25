@@ -182,6 +182,9 @@ type makeGrant struct {
 type grant struct{ s *Server }
 
 func (h grant) Handle(ctx context.Context, in makeGrant) (string, error) {
+	if err := h.s.notDeleted(ctx, in.caller.tenant, in.subject, in.caller.ID); err != nil {
+		return "", err
+	}
 	c, err := h.s.credentials.load(ctx, in.credential, in.caller.tenant)
 	if err != nil {
 		return "", err
