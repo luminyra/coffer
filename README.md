@@ -109,10 +109,10 @@ Coffer tells other services when an invocation waits for a manager and what beca
 | `approval.expired` | Nobody decided in time, or, with `deciderId`, the approval was not used in time. It comes up to a minute after `expireTime`. |
 | `approval.canceled` | Ward deleted the caller, and [what they asked for](#when-ward-deletes-somebody) went with them. |
 
-An event says who asks, for which action, with which credential by its name, who made the grant, who decided, until when, and where to look. It never has a secret, a token, a parameter, a result or the text of a reason: whoever receives it sends people to `url`. An event commits with its change and has the same ID and body both ways. It may arrive more than once, so drop an ID already handled. [event/README.md](event/README.md) has the fields and whom to notify. In Go, the SDK gives each to a function:
+An event says who asks, for which action, with which credential by its name, who made the grant, who decided, until when, and where to look. It never has a secret, a token, a parameter, a result or the text of a reason: whoever receives it sends people to `url`. An event commits with its change and has the same ID and body both ways. It may arrive more than once, so drop an ID already handled. [event/README.md](event/README.md) has the fields and whom to notify. In Go, the SDK gives each to a function, and `AppID` names the app that the receiver serves; events of any other are logged and dropped. An empty `AppID` takes the events of every app and says nothing about it: over a webhook or a consumer that several apps share, always set it. With a wrong one every event is logged, acknowledged and dropped, and does not come again: compare it with the app's ID at ward.
 
 ```go
-events := coffer.Events{ApprovalRequested: func(ctx context.Context, m event.Message[event.ApprovalData]) error {
+events := coffer.Events{AppID: appID, ApprovalRequested: func(ctx context.Context, m event.Message[event.ApprovalData]) error {
 	return notify(ctx, m.ID, m.Data.GrantorID, m.Data.URL)
 }}
 handler, err := coffer.Webhook{Events: events, Secrets: secrets}.Handler() // or coffer.NewConsumer over NATS
