@@ -128,7 +128,7 @@ The picture is from an earlier version, in which Ward kept the grants. They are 
 
 ## Start the service
 
-Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at startup. Set Ward's `coffer_origin` to this service's origin: Ward serves `/v1/authz/`, which Coffer asks about identities, only then, and without it every call is refused with 403. Use TLS beyond loopback.
+Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at startup. Set `enabled = true` under `[authz]` in Ward's configuration: Ward serves `/v1/authz/`, which Coffer asks about identities, only then. Without it every call is answered with 503, and Coffer's log names the setting. Use TLS beyond loopback.
 
 | Environment | Purpose |
 |---|---|
@@ -150,7 +150,7 @@ Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at
 
 Each setting can also come from a flag or from the TOML file that `-config` or COFFER_CONFIG names. `coffer -h` lists them all and marks the secret ones, which the startup log redacts. `coffer check` validates the configuration and exits.
 
-**Discovery and service identity.** With `[discovery]` (`COFFER_DISCOVERY_ENABLED`, `COFFER_DISCOVERY_ADDRESS` such as `coffer:8174`, `COFFER_DISCOVERY_CONSUL_ADDR`), Coffer registers its API in Consul as `coffer` while it is ready and withdraws it before it drains, so Ward reaches it with `coffer_origin = "disc:///coffer"`; and `ward_origin = "disc:///ward-http"` reaches Ward's HTTP instances the same way. With `[identity]` ([seal/workload](https://github.com/luminyra/seal/tree/main/workload): certificate, key and authorities of the platform), the API serves mutual TLS as `spiffe://<trust_domain>/coffer`, Coffer calls Ward with its certificate and, with `identity.tokens.client_secret`, a service token, and it learns from Ward's certificate or token that Ward is the one calling. Ward then admits only coffer and atoll to `/v1/authz/`. Calls to Ward get a span, retries and a breaker either way. In the SDK, `coffer.NewWithClient(origin, client)` takes a client with such an identity.
+**Discovery and service identity.** With `[discovery]` (`COFFER_DISCOVERY_ENABLED`, `COFFER_DISCOVERY_ADDRESS` such as `coffer:8174`, `COFFER_DISCOVERY_CONSUL_ADDR`), Coffer registers its API in Consul as `coffer` while it is ready and withdraws it before it drains, so that other services reach it as `disc:///coffer`; and `ward_origin = "disc:///ward-http"` reaches Ward's HTTP instances the same way. With `[identity]` ([seal/workload](https://github.com/luminyra/seal/tree/main/workload): certificate, key and authorities of the platform), the API serves mutual TLS as `spiffe://<trust_domain>/coffer`, Coffer calls Ward with its certificate and, with `identity.tokens.client_secret`, a service token, and it learns from a caller's certificate or token which service is calling. Ward then admits only coffer and atoll to `/v1/authz/`. Calls to Ward get a span, retries and a breaker either way. In the SDK, `coffer.NewWithClient(origin, client)` takes a client with such an identity.
 
 ## Security
 
