@@ -49,7 +49,26 @@
     "until": "决定期限",
     "usableUntil": "可用期限",
     "withdraw": "撤回批准",
-    "withdrawTitle": "撤回批准？"
+    "withdrawTitle": "撤回批准？",
+    "figures": {
+      "renew_other": "{{count}} 份需要更换密钥",
+      "noneExpires_other": "{{count}} 天内没有到期的",
+      "unattended_other": "{{count}} 个写入不经审批",
+      "waiting": "等待决定",
+      "next": "最近一个期限",
+      "none": "没有等待的调用",
+      "unknown": "结果不明",
+      "check": "需要到服务方核对",
+      "allKnown": "每次调用都有结果",
+      "credentials": "可用凭据",
+      "grants": "有效授权",
+      "attended": "写入都要审批"
+    },
+    "todo": "待处理",
+    "queue": "等待决定",
+    "queueHint": "打开后可以看到将要发送的全部内容。",
+    "check": "去核对",
+    "renew": "去更换"
   },
   "audit": {
     "action": "做了什么",
@@ -184,10 +203,7 @@
     "unreachable": "连不上 coffer，请检查网络后重试。"
   },
   "filters": {
-    "any": "不限",
-    "clear": "清除筛选",
     "from": "从",
-    "more": "筛选",
     "to": "到"
   },
   "finder": {

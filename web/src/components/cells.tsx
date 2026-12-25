@@ -1,13 +1,14 @@
 import { TitleCell as Cell } from "@luminyra/console/cells";
+import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 export { StatusPill, type Tone } from "@luminyra/console/cells";
 
 // TitleCell is a row's name with a line under it. Both wrap, so that a long
 // one neither widens the table nor is cut off.
-export function TitleCell({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
+export function TitleCell({ icon, title, sub }: { icon?: LucideIcon; title: ReactNode; sub?: ReactNode }) {
   const wraps = "whitespace-normal [overflow-wrap:anywhere]";
-  return <Cell title={<span className={wraps}>{title}</span>} sub={sub && <span className={wraps}>{sub}</span>} />;
+  return <Cell icon={icon} title={<span className={wraps}>{title}</span>} sub={sub && <span className={wraps}>{sub}</span>} />;
 }
 
 // Id is an identifier in a table, whole on hover. A long one keeps both of

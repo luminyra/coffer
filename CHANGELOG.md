@@ -32,6 +32,8 @@ Coffer performs described actions instead of one built-in operation, and decides
 - Results are encrypted and kept for 7 days, parameters for 90.
 - Refused requests say what is wrong with them. The SDK's errors carry that text, and `ErrLimited` is new.
 - `coffer rekey` covers results.
+- The web console is graphite until another color is picked, so that one sees which console it is. The crumbs stand in the top bar.
+- In the web console the approvals begin with how things stand and what else needs a manager; a credential has its facts at its head, and is named in the crumbs; the filters over a list are one line.
 
 ### Security
 

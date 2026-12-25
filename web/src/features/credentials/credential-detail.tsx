@@ -1,16 +1,16 @@
 import { ConfirmDialog } from "@luminyra/console/confirm-dialog";
 import { DataTable } from "@luminyra/console/data-table/data-table";
-import { Copyable, Facts } from "@luminyra/console/facts";
+import { DetailHeader } from "@luminyra/console/detail-header";
+import { Copyable } from "@luminyra/console/facts";
 import { columns } from "@luminyra/console/lib/table";
 import { useAction } from "@luminyra/console/lib/use-action";
-import { PageHeader } from "@luminyra/console/page-header";
 import { Section } from "@luminyra/console/section";
 import { Button } from "@luminyra/console/ui/button";
 import { Spinner } from "@luminyra/console/ui/spinner";
 import { When } from "@luminyra/console/when";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Ban, PlugZap, RefreshCw } from "lucide-react";
+import { Ban, KeyRound, PlugZap, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
@@ -39,9 +39,12 @@ export function CredentialDetail() {
     <Detail query={q} title={t("credentials.one")}>
       {(c) => (
         <>
-          <PageHeader
-            title={c.name}
-            badges={<State group="credentials.states" state={stateOf(c)} />}
+          <DetailHeader
+            icon={KeyRound}
+            name={c.name}
+            label={t("common.details")}
+            status={<State group="credentials.states" state={stateOf(c)} />}
+            description={c.provider}
             actions={
               c.active && (
                 <>
@@ -71,29 +74,24 @@ export function CredentialDetail() {
                 </>
               )
             }
+            facts={[
+              [t("credentials.version"), String(c.version)],
+              [t("common.expires"), c.expires_at ? <When key="expires" value={c.expires_at} /> : t("credentials.noExpiry")],
+              [t("credentials.lastUsed"), c.last_used_at ? <When key="used" value={c.last_used_at} ago /> : t("credentials.neverUsed")],
+              [t("common.created"), <span key="created" className="flex flex-wrap items-center gap-x-2"><When value={c.created_at} /> · <Person id={c.created_by} /></span>],
+              [t("common.id"), <Copyable key="id" value={c.id} />],
+              [
+                t("credentials.related"),
+                <span key="related" className="flex flex-wrap gap-x-4 gap-y-1">
+                  <Link to="/grants" search={{ credential: c.id }} className="text-link underline underline-offset-4">{t("nav.pages.grants")}</Link>
+                  <Link to="/invocations" search={{ credential: c.id }} className="text-link underline underline-offset-4">{t("nav.pages.invocations")}</Link>
+                </span>,
+              ],
+            ]}
           />
           <div className="flex flex-col gap-5">
             {!c.active && <Note>{t("credentials.disabledHint")}</Note>}
             {c.active && soon(c.expires_at, 0) && <Note alarm>{t("credentials.expiredHint")}</Note>}
-            <Section title={t("common.details")}>
-              <Facts
-                items={[
-                  [t("credentials.provider"), c.provider],
-                  [t("credentials.version"), String(c.version)],
-                  [t("common.expires"), c.expires_at ? <When key="expires" value={c.expires_at} /> : t("credentials.noExpiry")],
-                  [t("credentials.lastUsed"), c.last_used_at ? <When key="used" value={c.last_used_at} /> : t("credentials.neverUsed")],
-                  [t("common.created"), <span key="created" className="flex flex-wrap items-center gap-2"><When value={c.created_at} /> · <Person id={c.created_by} /></span>],
-                  [t("common.id"), <Copyable key="id" value={c.id} />],
-                  [
-                    t("credentials.related"),
-                    <span key="related" className="flex flex-wrap gap-x-4 gap-y-1">
-                      <Link to="/grants" search={{ credential: c.id }} className="text-link underline underline-offset-4">{t("nav.pages.grants")}</Link>
-                      <Link to="/invocations" search={{ credential: c.id }} className="text-link underline underline-offset-4">{t("nav.pages.invocations")}</Link>
-                    </span>,
-                  ],
-                ]}
-              />
-            </Section>
             <Section flush title={t("credentials.versions")} description={t("credentials.versionsHint")}>
               <Versions credential={c} />
             </Section>

@@ -50,7 +50,29 @@
     "until": "Decide by",
     "usableUntil": "Usable until",
     "withdraw": "Withdraw",
-    "withdrawTitle": "Withdraw the approval?"
+    "withdrawTitle": "Withdraw the approval?",
+    "figures": {
+      "renew_one": "{{count}} needs a new secret",
+      "renew_other": "{{count}} need a new secret",
+      "noneExpires_one": "none expires within {{count}} day",
+      "noneExpires_other": "none expires within {{count}} days",
+      "unattended_one": "{{count}} writes without approval",
+      "unattended_other": "{{count}} write without approval",
+      "waiting": "Waiting",
+      "next": "The next lapses",
+      "none": "Nothing waits",
+      "unknown": "Outcome unknown",
+      "check": "Check them at the provider",
+      "allKnown": "Every outcome is known",
+      "credentials": "Usable credentials",
+      "grants": "Live grants",
+      "attended": "Every write is approved"
+    },
+    "todo": "Needs attention",
+    "queue": "Waiting for a decision",
+    "queueHint": "Open one to see all that would be sent.",
+    "check": "Check it",
+    "renew": "Renew it"
   },
   "audit": {
     "action": "What",
@@ -185,10 +207,7 @@
     "unreachable": "coffer cannot be reached. Check the connection and try again."
   },
   "filters": {
-    "any": "Any",
-    "clear": "Clear filters",
     "from": "From",
-    "more": "Filters",
     "to": "To"
   },
   "finder": {
