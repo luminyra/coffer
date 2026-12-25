@@ -214,7 +214,7 @@ func register(c *ioc.Container, cfg Config, o Options, logger *slog.Logger) {
 		}
 		return membership{d, a, id}, nil
 	})
-	// Ward's delegation API, by name and with coffer's identity when they
+	// Ward's principal lookups, by name and with coffer's identity when they
 	// are configured.
 	c.Provide(func(c *ioc.Container) (*oteltrans.HTTPClient, error) {
 		cfg, m, ins := c.Need[Config](), c.Need[membership](), c.Need[*telemetry.Instruments]()
