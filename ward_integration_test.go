@@ -43,12 +43,12 @@ func TestWithWard(t *testing.T) {
 	ward := httptest.NewServer(authz.NewHandler(iam.Pool(), func(_ context.Context, token string) (authz.Actor, error) {
 		switch token {
 		case "alice":
-			return authz.Actor{User: user, App: app, Org: org, Session: id(), Kind: authz.KindUser}, nil
+			return authz.Actor{User: user, App: app, Org: org, Kind: authz.KindUser}, nil
 		case "robot":
 			return authz.Actor{User: machine, App: app, Org: org, Kind: authz.KindMachine, Key: key}, nil
 		}
 		return authz.Actor{}, authz.ErrDenied
-	}, nil, nil))
+	}, nil))
 	defer ward.Close()
 	client, err := authz.NewClient(ward.URL)
 	if err != nil {
