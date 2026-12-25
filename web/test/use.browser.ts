@@ -187,6 +187,15 @@ describe("changes that cannot be undone", { concurrency: 3 }, () => {
     await close();
   });
 
+  test("the audit says that the result of a call cut off is unknown, and what is under way is", async () => {
+    const { page, close } = await open("audit?outcome=pending");
+    const row = (name: string) => page.getByRole("row").filter({ hasText: name });
+    await row("Call finished").getByText("Result unknown", { exact: true }).waitFor();
+    await row("Approval asked for").getByText("Under way", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Under way", { exact: true }).count(), 1);
+    await close();
+  });
+
   test("a disabled credential offers nothing but removing its secrets", async () => {
     const { page, close } = await open(`credentials/${uid(15)}`);
     await page.getByRole("button", { name: "Destroy version 1" }).waitFor();

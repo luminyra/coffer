@@ -99,8 +99,8 @@
       "manage": "Management refused",
       "result_delete": "Results deleted"
     },
-    "actor": "Who",
-    "actorId": "ID of who did it",
+    "actor": "Actor",
+    "actorId": "Actor's ID",
     "description": "Who did what, and when. Nothing here can be changed.",
     "empty": "Nothing has happened yet.",
     "kinds": {
@@ -115,8 +115,10 @@
       "denied": "Refused",
       "failed": "Failed",
       "pending": "Under way",
-      "success": "Done"
+      "success": "Done",
+      "unknown": "Result unknown"
     },
+    "pendingOrUnknown": "Under way or result unknown",
     "resourceId": "ID of what it is about"
   },
   "common": {
@@ -302,7 +304,7 @@
     "organizations": "Whose credentials",
     "pages": {
       "approvals": "Approvals",
-      "audit": "Audit",
+      "audit": "Audit log",
       "credentials": "Credentials",
       "grants": "Grants",
       "invocations": "Invocations"

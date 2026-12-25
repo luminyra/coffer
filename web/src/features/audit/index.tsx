@@ -24,6 +24,10 @@ const actions = [
 ];
 const outcomes = ["success", "denied", "failed", "pending"];
 
+// outcomeOf is how an event ended. coffer records a call that is over, but
+// whose write nobody knows the result of, as pending too.
+const outcomeOf = (e: AuditEvent) => (e.action === "invocation.finish" && e.outcome === "pending" ? "unknown" : e.outcome);
+
 // Audit lists who did what and when, newest first. It is only read.
 export function Audit() {
   const { t } = useTranslation();
@@ -49,7 +53,7 @@ export function Audit() {
       header: t("audit.outcome"),
       cell: ({ row: { original: e } }) => (
         <span className="flex flex-col gap-1 max-sm:items-end">
-          <State group="audit.outcomes" state={e.outcome} />
+          <State group="audit.outcomes" state={outcomeOf(e)} />
           {e.reason && <span className="max-w-56 text-xs text-pretty [overflow-wrap:anywhere] text-muted-foreground">{e.action === "invocation.deny" ? e.reason : label("reasons", e.reason)}</span>}
         </span>
       ),
@@ -87,7 +91,7 @@ export function Audit() {
       <Card className="gap-0 py-0">
         <Filters active={active} onClear={clear}>
           <PickFilter label={t("audit.action")} value={search.action} items={actions.map((a) => ({ value: a, label: label("audit.actions", a) }))} onChange={set("action")} />
-          <PickFilter label={t("audit.outcome")} value={search.outcome} items={outcomes.map((o) => ({ value: o, label: label("audit.outcomes", o) }))} onChange={set("outcome")} />
+          <PickFilter label={t("audit.outcome")} value={search.outcome} items={outcomes.map((o) => ({ value: o, label: o === "pending" ? t("audit.pendingOrUnknown") : label("audit.outcomes", o) }))} onChange={set("outcome")} />
           <TextFilter label={t("audit.actorId")} value={search.actor} onChange={set("actor")} />
           <TextFilter label={t("audit.resourceId")} value={search.resource} onChange={set("resource")} />
           <RangeFilter label={t("filters.dates")} from={search.from} to={search.to} onChange={(from, to) => put({ from, to })} />

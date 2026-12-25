@@ -38,6 +38,7 @@ Coffer performs described actions instead of one built-in operation, and decides
 - `coffer rekey` covers results.
 - The web console is graphite until another color is picked, so that one sees which console it is. The crumbs stand in the top bar.
 - In the web console the approvals begin with how things stand and what else needs a manager; a credential has its facts at its head, and is named in the crumbs; the filters over a list are one line.
+- In the web console the audit says of a call whose outcome nobody knows that its result is unknown, not that it is under way. The page is named "Audit log" (审计日志) as in the other consoles, and its column of who did it "Actor" (操作人).
 
 ### Fixed
 
