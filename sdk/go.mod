@@ -3,7 +3,7 @@ module github.com/luminyra/coffer/sdk
 go 1.27
 
 require (
-	github.com/luminyra/coffer/event v0.0.0-20261225135134-04c612f8b04d
+	github.com/luminyra/coffer/event v0.0.0-20261225151041-8d801a865aca
 	github.com/luminyra/dove v0.6.0
 	github.com/luminyra/dove/envelope v0.1.1-0.20261225132251-f96718b93dd9
 	github.com/luminyra/hail v0.10.0

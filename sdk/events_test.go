@@ -32,13 +32,14 @@ func TestEvents(t *testing.T) {
 			return nil
 		}
 	}
-	e := Events{ApprovalRequested: note("requested"), ApprovalApproved: note("approved"), ApprovalDenied: note("denied"), ApprovalExpired: note("expired")}
+	e := Events{ApprovalRequested: note("requested"), ApprovalApproved: note("approved"), ApprovalDenied: note("denied"), ApprovalExpired: note("expired"),
+		ApprovalCanceled: note("canceled")}
 	for i, typ := range event.Types {
 		if err := e.Handle(t.Context(), "e"+string(rune('1'+i)), []byte(body(typ))); err != nil {
 			t.Error(typ, err)
 		}
 	}
-	if want := []string{"requested e1 i1", "approved e2 i1", "denied e3 i1", "expired e4 i1"}; !slices.Equal(got, want) {
+	if want := []string{"requested e1 i1", "approved e2 i1", "denied e3 i1", "expired e4 i1", "canceled e5 i1"}; !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}
 	if err := (Events{}).Handle(t.Context(), "e", []byte(body(event.ApprovalDenied))); err != nil {

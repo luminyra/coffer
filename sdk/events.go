@@ -28,6 +28,9 @@ type Events struct {
 	// ApprovalExpired is told that nobody decided in time, or that an
 	// approval was not used in time.
 	ApprovalExpired func(ctx context.Context, m event.Message[event.ApprovalData]) error
+	// ApprovalCanceled is told that an invocation is gone, because ward
+	// deleted its caller: nobody can decide about it any more.
+	ApprovalCanceled func(ctx context.Context, m event.Message[event.ApprovalData]) error
 }
 
 // Handle gives the event of body, whose ID is id, to the function of its
@@ -46,6 +49,8 @@ func (e Events) Handle(ctx context.Context, id string, body []byte) error {
 		return envelope.Deliver(ctx, id, body, e.ApprovalDenied)
 	case event.ApprovalExpired:
 		return envelope.Deliver(ctx, id, body, e.ApprovalExpired)
+	case event.ApprovalCanceled:
+		return envelope.Deliver(ctx, id, body, e.ApprovalCanceled)
 	}
 	return nil
 }
