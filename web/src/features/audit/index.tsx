@@ -20,7 +20,7 @@ import { allCredentialsQuery, auditQuery, pageSize, usePages } from "@/lib/queri
 const route = getRouteApi("/audit");
 const actions = [
   "credential.register", "credential.versions", "credential.activate", "credential.disable", "credential.destroy", "credential.test", "credential.resolve", "credential.rekey",
-  "grant.create", "grant.revoke", "grant.delete", "invocation.submit", "invocation.request", "invocation.approve", "invocation.deny", "invocation.claim", "invocation.finish", "invocation.review", "invocation.delete", "manage",
+  "grant.create", "grant.revoke", "grant.delete", "invocation.submit", "invocation.request", "invocation.approve", "invocation.deny", "invocation.claim", "invocation.finish", "invocation.review", "invocation.delete", "result.delete", "manage",
 ];
 const outcomes = ["success", "denied", "failed", "pending"];
 

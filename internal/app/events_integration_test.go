@@ -273,6 +273,37 @@ func seedExpired(t *testing.T, db *cask.DB) {
 	}
 }
 
+// TestDeletePrincipals removes, from the command line, what is kept for
+// somebody whose deletion coffer never heard of.
+func TestDeletePrincipals(t *testing.T) {
+	key, url := safe.GenerateKey(), casktest.URL(t, "COFFER_TEST_DATABASE_URL")
+	o := Options{Log: io.Discard, Lookup: env(map[string]string{"COFFER_DATABASE_URL": url, "COFFER_WARD_ORIGIN": "http://127.0.0.1:1", "COFFER_KEYS": "1:" + key, "COFFER_DIGEST_KEY": key})}
+	var out strings.Builder
+	run := func(args ...string) error { return DeletePrincipals(t.Context(), args, o, &out) }
+	file := t.TempDir() + "/coffer.toml"
+	write(t, file, "")
+	if err := run("app", "machine_8", "-config", file); err != nil {
+		t.Fatal(err)
+	}
+	db, err := cask.Open("pgx", cask.PoolConfig{URL: url}, cask.Config{Dialect: cask.Postgres})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	seedExpired(t, db)
+	if err := run("app", "machine_9", "machine_9"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "app machine_8: 0 changes\napp machine_9: 1 changes\napp machine_9: 0 changes\n"; out.String() != want {
+		t.Errorf("%q, want %q", out.String(), want)
+	}
+	for _, args := range [][]string{nil, {"app"}, {"app", "-config", "x"}} {
+		if err := run(args...); err == nil {
+			t.Errorf("%q: taken", args)
+		}
+	}
+}
+
 // A webhook that arrives while coffer migrates is refused, for Ward to send
 // again.
 func TestDeletionBeforeTheServer(t *testing.T) {

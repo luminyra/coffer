@@ -252,6 +252,23 @@ func (w *world) delete(id string) {
 	}
 }
 
+// elsewhere copies every grant to apps whose IDs are like app's, where the
+// principals are others with the same IDs, and returns what checks that none
+// of the copies was touched.
+func (w *world) elsewhere() func() {
+	w.t.Helper()
+	const theirs = "FROM grants WHERE tenant IN ('app2/org/org', 'ap/org/org', 'app_/org/org', 'app2/user/alice')"
+	w.exec(`INSERT INTO grants SELECT (jsonb_populate_record(g, jsonb_build_object('id', gen_random_uuid(), 'tenant', t))).*
+  FROM grants g, unnest(ARRAY['app2/org/org', 'ap/org/org', 'app_/org/org', 'app2/user/alice']) t WHERE g.tenant = '` + orgTenant + `'`)
+	n := w.count("SELECT count(*) " + theirs)
+	return func() {
+		w.t.Helper()
+		if left := w.count("SELECT count(*) " + theirs + " AND revoked_at IS NULL"); n == 0 || left != n {
+			w.t.Errorf("%d of the %d grants in other apps are left", left, n)
+		}
+	}
+}
+
 func TestDeletedMachine(t *testing.T) {
 	w, ctx := newWorld(t, telling(t, everything)), t.Context()
 	c := w.register("alice", "main")
@@ -266,13 +283,15 @@ func TestDeletedMachine(t *testing.T) {
 	// A machine of another app that has the same ID.
 	w.exec(`INSERT INTO invocations (id, tenant, actor, actor_name, request_id, action, action_version, effect, credential, version, grant_id, grantor, params, digest, state)
   SELECT gen_random_uuid(), 'app2/org/org', actor, actor_name, request_id, action, action_version, effect, credential, version, NULL, grantor, params, digest, state FROM invocations WHERE id = $1`, waits.ID)
+	elsewhere := w.elsewhere()
 	before, events := len(w.told()), len(w.events(orgTenant))
 
 	w.delete("robot")
-	if n := w.count("SELECT count(*) FROM grants WHERE subject = 'robot'"); n != 0 {
+	elsewhere()
+	if n := w.count("SELECT count(*) FROM grants WHERE subject = 'robot' AND tenant = 'app/org/org'"); n != 0 {
 		t.Error(n, "grants")
 	}
-	if n := w.count("SELECT count(*) FROM grants WHERE subject = 'robot2' AND revoked_at IS NULL"); n != 1 {
+	if n := w.count("SELECT count(*) FROM grants WHERE subject = 'robot2' AND tenant = 'app/org/org' AND revoked_at IS NULL"); n != 1 {
 		t.Error("the other machine's grant")
 	}
 	page := must(w.c.Approvals(ctx, "bob", coffersdk.Paging{}))(t)
@@ -291,7 +310,7 @@ func TestDeletedMachine(t *testing.T) {
 	}
 	got := slices.Sorted(slices.Values(w.events(orgTenant)[events:]))
 	if want := []string{"ward grant.delete success principal_deleted", "ward grant.delete success principal_deleted",
-		"ward invocation.delete success principal_deleted", "ward invocation.delete success principal_deleted"}; !slices.Equal(got, want) {
+		"ward invocation.delete success principal_deleted", "ward invocation.delete success principal_deleted", "ward result.delete success principal_deleted"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 	if n := len(w.told()); n != before {
@@ -313,6 +332,12 @@ func TestDeletedMachine(t *testing.T) {
 	if _, err := w.c.Invoke(ctx, "robot", "new", list); !errors.Is(err, coffersdk.ErrDenied) {
 		t.Error(err)
 	}
+	if n, err := w.DeletePrincipal(ctx, "app", "robot2", time.Now()); err != nil || n != 2 {
+		t.Error(n, err)
+	}
+	if n, err := w.DeletePrincipal(ctx, "app", "robot2", time.Now()); err != nil || n != 0 {
+		t.Error("again:", n, err)
+	}
 	if err := w.PrincipalDeleted(ctx, "", "robot", time.Now()); err == nil {
 		t.Error("without an app")
 	}
@@ -324,7 +349,9 @@ func TestDeletedManager(t *testing.T) {
 	c := w.register("alice", "main")
 	g := w.grant("alice", "robot", c, "github.issues.comment")
 	kept := w.grant("bob", "robot2", c, "github.issues.list")
+	elsewhere := w.elsewhere()
 	w.delete("alice")
+	elsewhere()
 	revoked := map[string]bool{}
 	for _, g := range must(w.c.Grants(ctx, "bob", coffersdk.GrantFilter{}, coffersdk.Paging{}))(t).Items {
 		revoked[g.ID] = !g.RevokedAt.IsZero()

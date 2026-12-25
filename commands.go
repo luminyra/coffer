@@ -49,7 +49,7 @@ type commands struct {
 	sweep    writ.Command[sweepPending, int]
 	reseal   writ.Command[resealValue, bool]
 	lapse    writ.Command[lapseApprovals, int]
-	forget   writ.Command[deletePrincipal, struct{}]
+	forget   writ.Command[deletePrincipal, int]
 }
 
 func (s *Server) buildCommands(layers []writ.Layer, events *EventOptions) {

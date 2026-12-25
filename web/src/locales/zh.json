@@ -92,7 +92,8 @@
       "invocation_request": "请求审批",
       "invocation_review": "核对结果",
       "invocation_submit": "调用被拒",
-      "manage": "管理操作被拒"
+      "manage": "管理操作被拒",
+      "result_delete": "删除调用结果"
     },
     "actor": "谁",
     "actorId": "操作者 ID",

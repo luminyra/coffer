@@ -42,6 +42,8 @@ All four have the same data, `ApprovalData`.
 
 No event has a secret, a token, a parameter such as the text of a comment or the repository, a result, the reason of a denial, or the name of a machine, which whoever runs it may choose. People see those in coffer.
 
+The newest event about an invocation replaces the earlier ones. When a request ran out and the caller repeats the call at once, a new `approval.requested` may come without an `approval.expired` before it: show the new one in place of the old.
+
 An invocation that is performed, or whose caller, grant or credential is gone, sends nothing about that. When ward deletes the caller, their waiting requests go without an event.
 
 `TypeOf` tells what an event is, `Decode[event.ApprovalData]` reads it, and their errors on a body that is not an event match `ErrMalformed`. An event may arrive twice with the same ID, and coffer may add types and fields: drop what you have handled, and ignore what you do not know. The [SDK](../sdk) receives the events by webhook or with dove.

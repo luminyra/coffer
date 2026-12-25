@@ -136,6 +136,8 @@ Coffer hears of deleted users and machines with `[ward.events]`, over NATS JetSt
 - In a deleted user's own tenant, all grants go, the credentials are disabled and their secrets destroyed. An organization's credentials stay, whoever registered them.
 - The record of what ran stays, and so does the audit, which has each of these steps with the actor `ward` and the reason `principal_deleted`.
 
+The parameters of what ran stay until COFFER_RETENTION_PARAMS is over, like everybody's.
+
 Afterwards nothing can be granted to them or registered by them, even with an answer of Ward from before the deletion. The secrets stay valid at their provider: revoke them there.
 
 ```toml
@@ -143,6 +145,30 @@ Afterwards nothing can be granted to them or registered by them, even with an an
 enabled = true
 nats = { url = "nats://nats:4222" }
 ```
+
+**Deletions that Coffer never heard of**, from before you turned either on or during an outage longer than Ward keeps its events, leave nothing usable: Ward no longer vouches for the caller or the grantor. But what is stored stays, the secrets of a user's own tenant included. Ward keeps no list of the deleted, so ask it about those whom Coffer has, once for each app, with a secret key of the app at Ward:
+
+```sh
+ward=https://auth.example.com app=...   # and WARD_SECRET, a secret key of the app
+known=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WARD_SECRET" "$ward/v1/users/$SOMEONE_WHO_EXISTS")
+[ "$known" = 200 ] || echo 'stop: the key or the address is wrong'
+
+psql "$COFFER_DATABASE_URL" -At -v app="$app" > principals.txt <<'SQL'
+SELECT subject FROM grants WHERE starts_with(tenant, :'app' || '/')
+UNION SELECT grantor FROM grants WHERE starts_with(tenant, :'app' || '/')
+UNION SELECT actor FROM invocations WHERE starts_with(tenant, :'app' || '/')
+UNION SELECT split_part(tenant, '/', 3) FROM credentials WHERE starts_with(tenant, :'app' || '/user/')
+EXCEPT SELECT id FROM deleted_principals WHERE app_id = :'app';
+SQL
+
+while read -r id; do
+  case $id in machine_*) kind=machines ;; *) kind=users ;; esac
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WARD_SECRET" "$ward/v1/$kind/$id")
+  case $code in 200) ;; 404) echo "$id" >> deleted.txt ;; *) echo "$id: $code, ask again" >&2 ;; esac
+done < principals.txt
+```
+
+Look through `deleted.txt`, since this cannot be undone, and run `coffer principal delete APP ID... -config coffer.toml` with the IDs. It does what the event would have done, says how many changes each took, and can be repeated.
 
 ## The web console
 

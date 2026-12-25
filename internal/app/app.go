@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -130,6 +132,44 @@ func Rekey(ctx context.Context, args []string, o Options) (int, error) {
 		return count, errors.New("rekey interrupted; retain all keys and retry")
 	}
 	return count, nil
+}
+
+// DeletePrincipals removes what coffer keeps for users and machines of an app
+// whom Ward deleted without coffer hearing of it, and says on stdout what
+// became of each. args are the command's: the app, the IDs, and then flags.
+func DeletePrincipals(ctx context.Context, args []string, o Options, stdout io.Writer) error {
+	n := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") })
+	if n < 0 {
+		n = len(args)
+	}
+	if n < 2 {
+		return srv.UsageError(errors.New("usage: coffer principal delete APP ID... [flags]"))
+	}
+	out := output(o)
+	cfg, err := Load(args[n:], o.Lookup, out)
+	if err != nil {
+		return err
+	}
+	slog.SetDefault(sl.New(out, cfg.Log))
+	db, err := open(cfg, nil)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	s, err := newServer(ctx, cfg, db, nobody{}, nil)
+	if err != nil {
+		return err
+	}
+	for _, id := range args[1:n] {
+		changes, err := s.DeletePrincipal(ctx, args[0], id, time.Now())
+		if err != nil {
+			return fmt.Errorf("%s: %w", id, err)
+		}
+		if _, err := fmt.Fprintf(stdout, "%s %s: %d changes\n", args[0], id, changes); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func output(o Options) io.Writer {

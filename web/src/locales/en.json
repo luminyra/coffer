@@ -96,7 +96,8 @@
       "invocation_request": "Approval asked for",
       "invocation_review": "Outcome checked",
       "invocation_submit": "Call refused",
-      "manage": "Management refused"
+      "manage": "Management refused",
+      "result_delete": "Results deleted"
     },
     "actor": "Who",
     "actorId": "ID of who did it",

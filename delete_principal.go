@@ -25,8 +25,15 @@ import (
 // The audit stays, and has each of these steps. So does the record of the
 // invocations that ran. A deletion that is told again changes nothing.
 func (s *Server) PrincipalDeleted(ctx context.Context, app, id string, at time.Time) error {
-	_, err := s.cmd.forget.Handle(ctx, deletePrincipal{app: app, id: id, at: at})
+	_, err := s.DeletePrincipal(ctx, app, id, at)
 	return err
+}
+
+// DeletePrincipal does what PrincipalDeleted does, for an operator who found
+// that coffer never heard of a deletion, and returns how many changes the
+// audit has of it: none when there was nothing left to remove.
+func (s *Server) DeletePrincipal(ctx context.Context, app, id string, at time.Time) (int, error) {
+	return s.cmd.forget.Handle(ctx, deletePrincipal{app: app, id: id, at: at})
 }
 
 type deletePrincipal struct {
@@ -49,8 +56,8 @@ type forget struct{ s *Server }
 // Handle takes the locks in the order that a claim does: credentials, grants,
 // invocations. A claim under way comes first and is then found here, or
 // finds its grant gone.
-func (h forget) Handle(ctx context.Context, in deletePrincipal) (struct{}, error) {
-	var none struct{}
+func (h forget) Handle(ctx context.Context, in deletePrincipal) (int, error) {
+	const none = 0
 	db := h.s.db
 	if _, err := db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", cask.Args{"key": principalKey(in.app, in.id)}); err != nil {
 		return none, err
@@ -118,8 +125,16 @@ func (h forget) Handle(ctx context.Context, in deletePrincipal) (struct{}, error
 		add(i.Tenant, "invocation.delete", "invocation", i.ID, map[string]any{"action": i.Action})
 		events[len(events)-1].RequestID = i.Request
 	}
-	if _, err := db.Exec(ctx, "UPDATE invocations SET result = NULL WHERE result IS NOT NULL AND "+theirs, args); err != nil {
+	results, err := db.List[struct {
+		Tenant string
+		Count  int
+	}](ctx, "WITH cleared AS (UPDATE invocations SET result = NULL WHERE result IS NOT NULL AND "+theirs+` RETURNING tenant)
+  SELECT tenant, count(*) AS count FROM cleared GROUP BY tenant ORDER BY tenant`, args)
+	if err != nil {
 		return none, err
+	}
+	for _, r := range results {
+		add(r.Tenant, "result.delete", "principal", in.id, map[string]any{"count": r.Count})
 	}
 
 	// Each tenant's chain is locked when the first of its events is written.
@@ -128,7 +143,7 @@ func (h forget) Handle(ctx context.Context, in deletePrincipal) (struct{}, error
 	for _, e := range events {
 		raise(ctx, e)
 	}
-	return none, nil
+	return len(events), nil
 }
 
 func principalKey(app, id string) string { return "coffer/principal/" + app + "/" + id }
