@@ -149,7 +149,7 @@ async function serve(req: IncomingMessage, res: ServerResponse, next: Connect.Ne
   };
   // The API's requests carry no cookies: the state goes in their address.
   const picked = /(?:^|; )look=(\w+)/.exec(req.headers.cookie ?? "")?.[1];
-  if (url.pathname === "/config.json") return json({ consoles: Object.fromEntries(["ward", "weir", "quay", "mast", "coffer", "bell", "till"].map((name) => [name, `https://${name}.example.com/`])), issuer: url.origin, client_id: client, server: picked ? `/look-${picked}/` : "/" });
+  if (url.pathname === "/config.json") return json({ issuer: url.origin, client_id: client, server: picked ? `/look-${picked}/` : "/" });
   if (url.pathname === "/.well-known/openid-configuration") return json({ issuer: url.origin, authorization_endpoint: `${url.origin}/oauth2/authorize`, token_endpoint: `${url.origin}/oauth2/token`, end_session_endpoint: `${url.origin}/oauth2/logout` });
   if (url.pathname === "/oauth2/authorize") {
     const to = new URL(url.searchParams.get("redirect_uri")!);

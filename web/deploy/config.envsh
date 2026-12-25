@@ -9,7 +9,7 @@ set -eu
 # origin prints the origin of an absolute URL, and nothing for a path.
 origin() { printf '%s' "$1" | sed -nE 's#^(https?://[^/]+).*#\1#p'; }
 
-printf '{"issuer":"%s","client_id":"%s","server":"%s","look_domain":"%s","consoles":%s}\n' "$WARD_ISSUER" "$COFFER_CONSOLE_APP" "$COFFER_SERVER" "${LOOK_DOMAIN:-}" "${CONSOLES:-null}" > /usr/share/nginx/html/config.json
+printf '{"issuer":"%s","client_id":"%s","server":"%s","look_domain":"%s"}\n' "$WARD_ISSUER" "$COFFER_CONSOLE_APP" "$COFFER_SERVER" "${LOOK_DOMAIN:-}" > /usr/share/nginx/html/config.json
 COFFER_CONNECT="$(origin "$WARD_ISSUER") $(origin "$COFFER_SERVER")"
 export COFFER_CONNECT
 set +eu
