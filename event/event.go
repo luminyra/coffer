@@ -40,10 +40,15 @@ const (
 	// when DeciderID is set, somebody had approved and the caller did not
 	// repeat the call in time. It comes up to a minute later.
 	ApprovalExpired Type = "approval.expired"
+	// ApprovalCanceled tells that an invocation that waited, or was approved
+	// and had not run, is gone, because ward deleted its caller or whose
+	// credential it was. Nobody can decide about it any more, and it never
+	// runs. It has no URL.
+	ApprovalCanceled Type = "approval.canceled"
 )
 
 // Types lists every type coffer sends.
-var Types = []Type{ApprovalRequested, ApprovalApproved, ApprovalDenied, ApprovalExpired}
+var Types = []Type{ApprovalRequested, ApprovalApproved, ApprovalDenied, ApprovalExpired, ApprovalCanceled}
 
 // DefaultSubjectPrefix comes before the app and the type in the NATS subject
 // of an event, when coffer's events.subject_prefix is not set.
@@ -88,8 +93,9 @@ const (
 // ApprovalData is an invocation that waits, or waited, for a manager.
 //
 // Tell GrantorID, or the app's credential managers, of approval.requested,
-// and OwnerID, or UserID when it is a person, of the others. What exactly is
-// asked for is only in coffer: send people to URL.
+// and OwnerID, or UserID when it is a person, of the others but
+// approval.canceled, whose people may be the ones who are gone. What exactly
+// is asked for is only in coffer: send people to URL.
 type ApprovalData struct {
 	AppID string `json:"appId"`
 	// UserID is who asks: a machine, machine_…, or an account with the agent

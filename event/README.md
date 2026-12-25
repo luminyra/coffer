@@ -14,6 +14,7 @@ The module depends on the standard library and dove's event envelope alone.
 | `approval.approved` | A manager approved it; the caller has to repeat the call by `expireTime` | `ownerId`, or `userId` when it is a person |
 | `approval.denied` | A manager refused it, or took an unused approval back | the same |
 | `approval.expired` | `expireTime` passed, up to a minute ago: nobody decided, or, with a `deciderId`, the approval was not used | the same, and `grantorId` |
+| `approval.canceled` | Ward deleted the caller, or the user whose own credential it was, and the invocation went with them | nobody anew: take back what you showed of the request |
 
 ```json
 {"type":"approval.requested","timestamp":"2026-12-25T13:00:00Z","data":{
@@ -24,7 +25,7 @@ The module depends on the standard library and dove's event envelope alone.
   "url":"https://coffer.example.com/#/approvals/0194…"}}
 ```
 
-All four have the same data, `ApprovalData`.
+All five have the same data, `ApprovalData`.
 
 | Field | |
 |---|---|
@@ -38,13 +39,13 @@ All four have the same data, `ApprovalData`.
 | `grantorId` | The manager whose grant lets `userId` ask |
 | `requestTime`, `expireTime` | When it was put up, and until when it can be decided or used |
 | `deciderId`, `decideTime` | Who approved or denied it, and when; absent before that |
-| `url` | The invocation in coffer's console, for managers who are signed in; absent if coffer has no `console_url` |
+| `url` | The invocation in coffer's console, for managers who are signed in; absent if coffer has no `console_url`, and of `approval.canceled` |
 
 No event has a secret, a token, a parameter such as the text of a comment or the repository, a result, the reason of a denial, or the name of a machine, which whoever runs it may choose. People see those in coffer.
 
 The newest event about an invocation replaces the earlier ones. When a request ran out and the caller repeats the call at once, a new `approval.requested` may come without an `approval.expired` before it: show the new one in place of the old.
 
-An invocation that is performed, or whose caller, grant or credential is gone, sends nothing about that. When ward deletes the caller, their waiting requests go without an event.
+An invocation that is performed sends nothing about that. One whose grant or credential is gone, but not its caller, cannot be approved any longer, and is told of when it expires. When ward deletes the caller, or the user whose own credential it is, each of their invocations that waits, or was approved and has not run, sends `approval.canceled` as it is deleted, unless its `approval.expired` was sent before.
 
 `TypeOf` tells what an event is, `Decode[event.ApprovalData]` reads it, and their errors on a body that is not an event match `ErrMalformed`. An event may arrive twice with the same ID, and coffer may add types and fields: drop what you have handled, and ignore what you do not know. The [SDK](../sdk) receives the events by webhook or with dove.
 

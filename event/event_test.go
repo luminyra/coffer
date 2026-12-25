@@ -20,7 +20,7 @@ func TestSubjects(t *testing.T) {
 			t.Errorf("got %q, want %q", c.got, c.want)
 		}
 	}
-	if len(event.Types) != 4 {
+	if len(event.Types) != 5 {
 		t.Error(event.Types)
 	}
 }
