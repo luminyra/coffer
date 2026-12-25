@@ -17,6 +17,10 @@ import (
 // ID: drop one already handled. A nil function drops its events, and so are
 // types coffer adds later.
 type Events struct {
+	// AppID is the app that the receiver serves. An event of any other fails
+	// with event.ErrMalformed, so that it is logged and dropped. Empty takes
+	// the events of every app.
+	AppID string
 	// ApprovalRequested is told of an invocation that waits for a manager:
 	// notify the grantor, or the organization's credential managers.
 	ApprovalRequested func(ctx context.Context, m event.Message[event.ApprovalData]) error
@@ -38,6 +42,9 @@ type Events struct {
 func (e Events) Handle(ctx context.Context, id string, body []byte) error {
 	t, err := event.TypeOf(body)
 	if err != nil {
+		return fmt.Errorf("coffer: %w", err)
+	}
+	if err := envelope.ForApp(body, e.AppID); err != nil {
 		return fmt.Errorf("coffer: %w", err)
 	}
 	switch t {
