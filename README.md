@@ -146,29 +146,27 @@ enabled = true
 nats = { url = "nats://nats:4222" }
 ```
 
-**Deletions that Coffer never heard of**, from before you turned either on or during an outage longer than Ward keeps its events, leave nothing usable: Ward no longer vouches for the caller or the grantor. But what is stored stays, the secrets of a user's own tenant included. Ward keeps no list of the deleted, so ask it about those whom Coffer has, once for each app, with a secret key of the app at Ward:
+**Deletions that Coffer never heard of**, from before you turned either on or during an outage longer than Ward keeps its events, leave nothing usable: Ward no longer vouches for the caller or the grantor. But what is stored stays, the secrets of a user's own tenant included. Coffer finds them by asking Ward about everybody it keeps something of, one app at a time. Give it a secret key of the app at Ward, which `coffer principal delete` alone uses:
 
-```sh
-ward=https://auth.example.com app=...   # and WARD_SECRET, a secret key of the app
-known=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WARD_SECRET" "$ward/v1/users/$SOMEONE_WHO_EXISTS")
-[ "$known" = 200 ] || echo 'stop: the key or the address is wrong'
-
-psql "$COFFER_DATABASE_URL" -At -v app="$app" > principals.txt <<'SQL'
-SELECT subject FROM grants WHERE starts_with(tenant, :'app' || '/')
-UNION SELECT grantor FROM grants WHERE starts_with(tenant, :'app' || '/')
-UNION SELECT actor FROM invocations WHERE starts_with(tenant, :'app' || '/')
-UNION SELECT split_part(tenant, '/', 3) FROM credentials WHERE starts_with(tenant, :'app' || '/user/')
-EXCEPT SELECT id FROM deleted_principals WHERE app_id = :'app';
-SQL
-
-while read -r id; do
-  case $id in machine_*) kind=machines ;; *) kind=users ;; esac
-  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $WARD_SECRET" "$ward/v1/$kind/$id")
-  case $code in 200) ;; 404) echo "$id" >> deleted.txt ;; *) echo "$id: $code, ask again" >&2 ;; esac
-done < principals.txt
+```toml
+[ward]
+secret_keys = { "0198c0de-…" = "sk_…" }  # by the app's ID
 ```
 
-Look through `deleted.txt`, since this cannot be undone, and run `coffer principal delete APP ID... -config coffer.toml` with the IDs. It does what the event would have done, says how many changes each took, and can be repeated.
+```sh
+coffer principal delete APP -config coffer.toml        # who was deleted, and what each still has; changes nothing
+coffer principal delete APP -yes -config coffer.toml   # asks again, and removes it, for good
+```
+
+IDs after the app limit it to these. It does what the event would have done, and can be repeated. Nothing undoes it: the secrets are destroyed.
+
+It takes nobody for deleted whom Ward does not say to be gone, by the [rules all services share](https://github.com/luminyra/ward/tree/main/sdk/leavers):
+
+- Ward has to confirm that the key is this app's. It asks at `ward_origin`.
+- Only an ID as Ward makes them is asked about: a UUID in lower case, or `machine_` and one. Others are left alone.
+- Only Ward's own answer `USER_NOT_FOUND` or `MACHINE_NOT_FOUND` counts. Any other answer leaves the ID unclear: it is named, nothing is done about it, and the command exits with 1. Run it again.
+- When Ward knows not a single one of the app's, it stops, since then more likely something else is wrong.
+- An ID that Coffer has nothing of is skipped, and an app it has never seen is refused.
 
 ## The web console
 
@@ -225,6 +223,7 @@ Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at
 | COFFER_EVENTS_ENABLED, COFFER_EVENTS_NATS_URL | publish [the events of approvals](#being-told-of-approvals) to NATS JetStream, default false |
 | COFFER_WARD_EVENTS_ENABLED, COFFER_WARD_EVENTS_NATS_URL | hear of [whom Ward deletes](#when-ward-deletes-somebody) over NATS JetStream, default false |
 | COFFER_WARD_WEBHOOK_SECRETS | hear of the same by Ward's webhook, at `/hooks/ward` of the internal listener |
+| `ward.secret_keys`, in the file | the apps' secret keys at Ward, for [`coffer principal delete`](#when-ward-deletes-somebody) alone |
 | COFFER_TELEMETRY_OTLP_ENDPOINT | optional OTLP/gRPC collector |
 
 Each setting can also come from a flag or from the TOML file that `-config` or COFFER_CONFIG names. `coffer -h` lists them all and marks the secret ones, which the startup log redacts. `coffer check` validates the configuration and exits.

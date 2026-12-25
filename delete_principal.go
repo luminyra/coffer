@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -25,16 +26,79 @@ import (
 // The audit stays, and has each of these steps. So does the record of the
 // invocations that ran. A deletion that is told again changes nothing.
 func (s *Server) PrincipalDeleted(ctx context.Context, app, id string, at time.Time) error {
-	_, err := s.DeletePrincipal(ctx, app, id, at)
+	_, err := s.cmd.forget.Handle(ctx, deletePrincipal{app: app, id: id, at: at})
 	return err
 }
 
 // DeletePrincipal does what PrincipalDeleted does, for an operator who found
 // that coffer never heard of a deletion, and returns how many changes the
-// audit has of it: none when there was nothing left to remove.
+// audit has of it: none when there was nothing left to remove. An ID that
+// coffer keeps nothing of, such as a mistyped one, is refused as invalid,
+// and nothing is written of it. Nothing undoes a deletion.
 func (s *Server) DeletePrincipal(ctx context.Context, app, id string, at time.Time) (int, error) {
+	if strings.Contains(app, "/") {
+		return 0, refuse(coffersdk.ErrInvalid, "the app has no slash")
+	}
+	known, err := s.db.Get[bool](ctx, "SELECT @id IN ("+principals+" UNION SELECT id FROM deleted_principals WHERE app_id = @app)", cask.Args{"app": app, "id": id})
+	if err != nil {
+		return 0, err
+	}
+	if !known {
+		return 0, refuse(coffersdk.ErrInvalid, "Coffer keeps nothing of this ID in this app")
+	}
 	return s.cmd.forget.Handle(ctx, deletePrincipal{app: app, id: id, at: at})
 }
+
+// principals are the users and machines of @app of whom a deletion leaves
+// less than there is.
+const principals = `SELECT subject FROM grants WHERE starts_with(tenant, @app || '/')
+  UNION SELECT grantor FROM grants WHERE starts_with(tenant, @app || '/')
+  UNION SELECT actor FROM invocations WHERE starts_with(tenant, @app || '/')
+  UNION SELECT split_part(tenant, '/', 3) FROM credentials WHERE starts_with(tenant, @app || '/user/')`
+
+// Principals returns the users and machines of an app of whom coffer keeps
+// something and never heard that they were deleted, by ID. An app that
+// coffer has never seen is refused as invalid.
+func (s *Server) Principals(ctx context.Context, app string) ([]string, error) {
+	args := cask.Args{"app": app}
+	seen, err := s.db.Get[bool](ctx, `SELECT EXISTS (SELECT 1 FROM credentials WHERE starts_with(tenant, @app || '/'))
+  OR EXISTS (SELECT 1 FROM deleted_principals WHERE app_id = @app)`, args)
+	if err != nil {
+		return nil, err
+	}
+	if app == "" || strings.Contains(app, "/") || !seen {
+		return nil, refuse(coffersdk.ErrInvalid, "Coffer has never seen this app")
+	}
+	return s.db.List[string](ctx, "SELECT id FROM ("+principals+" EXCEPT SELECT id FROM deleted_principals WHERE app_id = @app) p (id) ORDER BY id", args)
+}
+
+// Holdings is what a principal's deletion removes, revokes or destroys.
+type Holdings struct {
+	// Credentials are those of the user's own tenant that are in use, and
+	// Secrets the versions of any there whose secret is destroyed.
+	Credentials, Secrets int
+	// Held are the grants to the principal, with those of the user's own
+	// tenant, and Given those in force that they made to others.
+	Held, Given int
+	// Waiting are the invocations that wait for approval or were approved
+	// and have not run, and Results those whose result is kept.
+	Waiting, Results int
+}
+
+// Holdings returns what DeletePrincipal would take from a principal.
+func (s *Server) Holdings(ctx context.Context, app, id string) (Holdings, error) {
+	return s.db.Get[Holdings](ctx, `SELECT
+  (SELECT count(*) FROM credentials WHERE tenant = @own AND disabled_at IS NULL) AS credentials,
+  (SELECT count(*) FROM credential_versions v JOIN credentials c ON c.id = v.credential WHERE c.tenant = @own AND v.destroyed_at IS NULL) AS secrets,
+  (SELECT count(*) FROM grants WHERE tenant = @own OR subject = @id AND starts_with(tenant, @app || '/')) AS held,
+  (SELECT count(*) FROM grants WHERE grantor = @id AND subject <> @id AND tenant <> @own AND starts_with(tenant, @app || '/') AND revoked_at IS NULL) AS given,
+  (SELECT count(*) FROM invocations WHERE state IN ('waiting', 'approved') AND `+theirs+`) AS waiting,
+  (SELECT count(*) FROM invocations WHERE result IS NOT NULL AND `+theirs+`) AS results`,
+		cask.Args{"app": app, "id": id, "own": app + "/user/" + id})
+}
+
+// theirs are the invocations of a principal: @id, whose own tenant is @own.
+const theirs = "(tenant = @own OR actor = @id AND starts_with(tenant, @app || '/'))"
 
 type deletePrincipal struct {
 	app, id string
@@ -115,7 +179,6 @@ func (h forget) Handle(ctx context.Context, in deletePrincipal) (int, error) {
 	for _, g := range revoked {
 		add(g.Tenant, "grant.revoke", "grant", g.ID, map[string]any{"subject": g.Subject})
 	}
-	const theirs = "(tenant = @own OR actor = @id AND starts_with(tenant, @app || '/'))"
 	open, err := db.List[struct{ ID, Tenant, Request, Action string }](ctx, `DELETE FROM invocations WHERE state IN ('waiting', 'approved') AND `+theirs+`
   RETURNING id::text, tenant, request_id AS request, action`, args)
 	if err != nil {

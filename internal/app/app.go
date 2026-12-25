@@ -10,8 +10,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/luminyra/cask"
@@ -134,44 +132,6 @@ func Rekey(ctx context.Context, args []string, o Options) (int, error) {
 	return count, nil
 }
 
-// DeletePrincipals removes what coffer keeps for users and machines of an app
-// whom Ward deleted without coffer hearing of it, and says on stdout what
-// became of each. args are the command's: the app, the IDs, and then flags.
-func DeletePrincipals(ctx context.Context, args []string, o Options, stdout io.Writer) error {
-	n := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") })
-	if n < 0 {
-		n = len(args)
-	}
-	if n < 2 {
-		return srv.UsageError(errors.New("usage: coffer principal delete APP ID... [flags]"))
-	}
-	out := output(o)
-	cfg, err := Load(args[n:], o.Lookup, out)
-	if err != nil {
-		return err
-	}
-	slog.SetDefault(sl.New(out, cfg.Log))
-	db, err := open(cfg, nil)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	s, err := newServer(ctx, cfg, db, nobody{}, nil)
-	if err != nil {
-		return err
-	}
-	for _, id := range args[1:n] {
-		changes, err := s.DeletePrincipal(ctx, args[0], id, time.Now())
-		if err != nil {
-			return fmt.Errorf("%s: %w", id, err)
-		}
-		if _, err := fmt.Fprintf(stdout, "%s %s: %d changes\n", args[0], id, changes); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func output(o Options) io.Writer {
 	if o.Log == nil {
 		return os.Stderr
@@ -246,28 +206,13 @@ func register(c *ioc.Container, cfg Config, o Options, logger *slog.Logger) {
 	})
 	c.Provide(func(c *ioc.Container) (membership, error) {
 		cfg := c.Need[Config]()
-		d, a, err := consul.Join(cfg.Discovery, "coffer", map[string]string{disc.MetaProtocol: "http"}, c.Need[*slog.Logger]())
-		if err != nil {
-			return membership{}, srv.UsageError(fmt.Errorf("discovery: %w", err))
-		}
-		id, err := workload.New(cfg.Identity, "coffer", c.Need[*slog.Logger]())
-		if err != nil {
-			return membership{}, srv.UsageError(fmt.Errorf("identity: %w", err))
-		}
-		return membership{d, a, id}, nil
+		return join(cfg, c.Need[*slog.Logger]())
 	})
 	// Ward's delegation API, by name and with coffer's identity when they
 	// are configured.
 	c.Provide(func(c *ioc.Container) (*oteltrans.HTTPClient, error) {
 		cfg, m, ins := c.Need[Config](), c.Need[membership](), c.Need[*telemetry.Instruments]()
-		client, err := oteltrans.NewHTTPClient(ins, oteltrans.HTTPConfig{
-			Name: "ward", Target: cfg.WardOrigin, Discoverer: m.discoverer, Identity: m.identity,
-			Timeout: 5 * time.Second, Metrics: otelresil.New(ins),
-		})
-		if err != nil {
-			return nil, srv.UsageError(fmt.Errorf("ward_origin: %w", err))
-		}
-		return client, nil
+		return wardClient(cfg, m, ins)
 	})
 	c.Provide(newService)
 }
@@ -279,6 +224,31 @@ type membership struct {
 	discoverer disc.Discoverer
 	announcer  *disc.Announcer
 	identity   *workload.Identity
+}
+
+// join makes coffer's place among the services, without announcing it yet.
+func join(cfg Config, logger *slog.Logger) (membership, error) {
+	d, a, err := consul.Join(cfg.Discovery, "coffer", map[string]string{disc.MetaProtocol: "http"}, logger)
+	if err != nil {
+		return membership{}, srv.UsageError(fmt.Errorf("discovery: %w", err))
+	}
+	id, err := workload.New(cfg.Identity, "coffer", logger)
+	if err != nil {
+		return membership{}, srv.UsageError(fmt.Errorf("identity: %w", err))
+	}
+	return membership{d, a, id}, nil
+}
+
+// wardClient returns the client of Ward's HTTP API.
+func wardClient(cfg Config, m membership, ins *telemetry.Instruments) (*oteltrans.HTTPClient, error) {
+	client, err := oteltrans.NewHTTPClient(ins, oteltrans.HTTPConfig{
+		Name: "ward", Target: cfg.WardOrigin, Discoverer: m.discoverer, Identity: m.identity,
+		Timeout: 5 * time.Second, Metrics: otelresil.New(ins),
+	})
+	if err != nil {
+		return nil, srv.UsageError(fmt.Errorf("ward_origin: %w", err))
+	}
+	return client, nil
 }
 
 // Service is the assembled coffer process: the internal listener first, so

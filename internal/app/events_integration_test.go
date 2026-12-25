@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -29,6 +31,7 @@ import (
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/ward/event"
+	"github.com/luminyra/ward/sdk/leavers"
 	"github.com/nats-io/nats-server/v2/server"
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -273,17 +276,60 @@ func seedExpired(t *testing.T, db *cask.DB) {
 	}
 }
 
+// The principals of TestDeletePrincipals, with IDs as Ward makes them.
+const (
+	stays  = "0198c0de-0000-7000-8000-00000000000a"
+	leaver = "machine_0198c0de-0000-7000-8000-00000000000b"
+	unsure = "machine_0198c0de-0000-7000-8000-00000000000c"
+	appKey = "sk_app"
+)
+
+// fakeWard answers as Ward does to who has the app's key: that it has those
+// in there alone, and nothing else about unsure.
+func fakeWard(t *testing.T, there ...string) *httptest.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /oauth2/revoke", func(w http.ResponseWriter, r *http.Request) {
+		if r.PostFormValue("client_id") != "app" || r.PostFormValue("client_secret") != appKey {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	})
+	mux.HandleFunc("GET /v1/{kind}/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, reason := r.PathValue("id"), "USER_NOT_FOUND"
+		if event.IsMachine(id) {
+			reason = "MACHINE_NOT_FOUND"
+		}
+		switch {
+		case r.Header.Get("Authorization") != "Bearer "+appKey || id == unsure:
+			w.WriteHeader(http.StatusForbidden)
+		case slices.Contains(there, id):
+			_, _ = io.WriteString(w, `{}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"status":404,"code":"NOT_FOUND","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"`+reason+`","domain":"ward.luminyra.dev"}]}`)
+		}
+	})
+	s := httptest.NewServer(mux)
+	t.Cleanup(s.Close)
+	return s
+}
+
 // TestDeletePrincipals removes, from the command line, what is kept for
 // somebody whose deletion coffer never heard of.
 func TestDeletePrincipals(t *testing.T) {
 	key, url := safe.GenerateKey(), casktest.URL(t, "COFFER_TEST_DATABASE_URL")
-	o := Options{Log: io.Discard, Lookup: env(map[string]string{"COFFER_DATABASE_URL": url, "COFFER_WARD_ORIGIN": "http://127.0.0.1:1", "COFFER_KEYS": "1:" + key, "COFFER_DIGEST_KEY": key})}
-	var out strings.Builder
-	run := func(args ...string) error { return DeletePrincipals(t.Context(), args, o, &out) }
+	ward, empty := fakeWard(t, stays), fakeWard(t)
 	file := t.TempDir() + "/coffer.toml"
-	write(t, file, "")
-	if err := run("app", "machine_8", "-config", file); err != nil {
-		t.Fatal(err)
+	run := func(ward *httptest.Server, key2 string, args ...string) (string, error) {
+		t.Helper()
+		write(t, file, "[ward]\nsecret_keys = { app = \""+key2+"\", other = \""+key2+"\" }\n")
+		var out strings.Builder
+		o := Options{Log: io.Discard, Lookup: env(map[string]string{"COFFER_DATABASE_URL": url, "COFFER_WARD_ORIGIN": ward.URL, "COFFER_KEYS": "1:" + key, "COFFER_DIGEST_KEY": key})}
+		err := DeletePrincipals(t.Context(), append(args, "-config", file), o, &out)
+		return out.String(), err
+	}
+	// The first makes the schema, and has never seen the app.
+	if _, err := run(ward, appKey, "app", "-yes"); err == nil {
+		t.Error("took an app that coffer has never seen")
 	}
 	db, err := cask.Open("pgx", cask.PoolConfig{URL: url}, cask.Config{Dialect: cask.Postgres})
 	if err != nil {
@@ -291,16 +337,47 @@ func TestDeletePrincipals(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 	seedExpired(t, db)
-	if err := run("app", "machine_9", "machine_9"); err != nil {
-		t.Fatal(err)
+	for n, id := range []string{stays, leaver, unsure} {
+		if _, err := db.Exec(t.Context(), `INSERT INTO invocations (id, tenant, actor, actor_name, request_id, action, action_version, effect, credential, version, grantor, params, digest, state)
+  VALUES (@id, 'app/org/org', @actor, 'robot', 'k', 'github.issues.comment', 1, 'write', '0198c0de-0000-7000-8000-000000000001', 1, 'alice', '{}', repeat('0', 64), 'waiting')`,
+			cask.Args{"id": fmt.Sprintf("0198c0de-0000-7000-8000-0000000001%02d", n), "actor": id}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if want := "app machine_8: 0 changes\napp machine_9: 1 changes\napp machine_9: 0 changes\n"; out.String() != want {
-		t.Errorf("%q, want %q", out.String(), want)
+	deleted := func() string {
+		t.Helper()
+		got, err := db.Get[string](t.Context(), "SELECT coalesce(string_agg(app_id || ' ' || id, ' ' ORDER BY id), '') FROM deleted_principals")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
 	}
-	for _, args := range [][]string{nil, {"app"}, {"app", "-config", "x"}} {
-		if err := run(args...); err == nil {
+
+	if out, err := run(ward, appKey, "app"); !errors.Is(err, leavers.ErrIncomplete) || !strings.Contains(out, leaver) || !strings.Contains(out, "requests that wait: 1") {
+		t.Errorf("listed %q, %v", out, err)
+	}
+	if _, err := run(ward, "sk_other", "app", "-yes"); err == nil {
+		t.Error("took another app's key")
+	}
+	if _, err := run(empty, appKey, "app", "-yes"); err == nil {
+		t.Error("went on though Ward has nobody")
+	}
+	if out, err := run(ward, appKey, "app", stays, "machine_9", "0198c0de-0000-7000-8000-00000000000f", "-yes"); err != nil {
+		t.Errorf("nobody to delete: %q, %v", out, err)
+	}
+	for _, args := range [][]string{{}, {"other", "-yes"}, {"another", "-yes"}} {
+		if _, err := run(ward, appKey, args...); err == nil {
 			t.Errorf("%q: taken", args)
 		}
+	}
+	if got := deleted(); got != "" {
+		t.Fatalf("deleted %q", got)
+	}
+	if out, err := run(ward, appKey, "app", "-yes"); !errors.Is(err, leavers.ErrIncomplete) || !strings.Contains(out, "with 1 entries in the audit") {
+		t.Errorf("deleted %q, %v; want that one is unclear", out, err)
+	}
+	if got := deleted(); got != "app "+leaver {
+		t.Fatalf("deleted %q", got)
 	}
 }
 

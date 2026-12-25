@@ -343,6 +343,53 @@ func TestDeletedMachine(t *testing.T) {
 	}
 }
 
+// What an operator is shown before a deletion is what it then takes, and an
+// ID that coffer has nothing of leaves no trace.
+func TestPrincipals(t *testing.T) {
+	w, ctx := newWorld(t, telling(t, everything)), t.Context()
+	main := w.register("alice", "main")
+	w.grant("alice", "robot", main, "github.issues.list")
+	w.grant("alice", "robot", main, "github.issues.comment")
+	mine := w.register("dora", "mine")
+	w.grant("dora", "doras", mine, "github.issues.comment")
+	must(w.c.Invoke(ctx, "robot", "k1", list))(t)
+	must(w.c.Invoke(ctx, "robot", "k2", comment))(t)
+	must(w.c.Invoke(ctx, "doras", "k", comment))(t)
+
+	if got := must(w.Principals(ctx, "app"))(t); !slices.Equal(got, []string{"alice", "dora", "doras", "robot"}) {
+		t.Error(got)
+	}
+	for id, want := range map[string]Holdings{
+		"alice":  {Given: 2},
+		"dora":   {Credentials: 1, Secrets: 1, Held: 1, Waiting: 1},
+		"robot":  {Held: 2, Waiting: 1, Results: 1},
+		"nobody": {},
+	} {
+		if got := must(w.Holdings(ctx, "app", id))(t); got != want {
+			t.Errorf("%s: %+v, want %+v", id, got, want)
+		}
+	}
+	for app, id := range map[string]string{"app": "robo", "ap": "robot", "app/org": "robot", "": "robot"} {
+		if _, err := w.DeletePrincipal(ctx, app, id, time.Now()); !errors.Is(err, coffersdk.ErrInvalid) {
+			t.Errorf("%s of %q: %v", id, app, err)
+		}
+		if _, err := w.Principals(ctx, app); app != "app" && !errors.Is(err, coffersdk.ErrInvalid) {
+			t.Errorf("principals of %q: %v", app, err)
+		}
+	}
+	if n := w.count("SELECT count(*) FROM deleted_principals"); n != 0 {
+		t.Error("wrote", n, "deletions")
+	}
+	must(w.DeletePrincipal(ctx, "app", "robot", time.Now()))(t)
+	// All that alice did were grants to the robot.
+	if got := must(w.Principals(ctx, "app"))(t); !slices.Equal(got, []string{"dora", "doras"}) {
+		t.Error(got)
+	}
+	if got := must(w.Holdings(ctx, "app", "robot"))(t); got != (Holdings{}) {
+		t.Errorf("left %+v", got)
+	}
+}
+
 // A manager's grants to others end with them, but stay to be looked at.
 func TestDeletedManager(t *testing.T) {
 	w, ctx := newWorld(t, telling(t, everything)), t.Context()
