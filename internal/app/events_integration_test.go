@@ -1,0 +1,289 @@
+//go:build integration
+
+package app
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/luminyra/cask"
+	"github.com/luminyra/cask/casktest"
+	"github.com/luminyra/coffer"
+	cofferevent "github.com/luminyra/coffer/event"
+	coffersdk "github.com/luminyra/coffer/sdk"
+	"github.com/luminyra/dove"
+	dovenats "github.com/luminyra/dove/nats"
+	"github.com/luminyra/hail"
+	"github.com/luminyra/obs/telemetry"
+	"github.com/luminyra/seal/safe"
+	"github.com/luminyra/ward/event"
+	"github.com/nats-io/nats-server/v2/server"
+	natsgo "github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+)
+
+func body(t *testing.T, typ event.Type, app, id string) []byte {
+	t.Helper()
+	var data any = event.UserData{AppID: app, UserID: id, User: event.User{UserID: id}}
+	if event.IsMachine(id) {
+		data = event.MachineData{AppID: app, UserID: id, Machine: event.Machine{MachineID: id}}
+	}
+	b, err := json.Marshal(event.Message[any]{Type: typ, Timestamp: time.Now().UTC(), Data: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// received is what an app was told, by one of the two ways.
+type received struct {
+	mu  sync.Mutex
+	all []string
+}
+
+func (r *received) events() coffersdk.Events {
+	note := func(_ context.Context, m cofferevent.Message[cofferevent.ApprovalData]) error {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if e := string(m.Type) + " " + m.ID + " " + m.Data.InvocationID; !slices.Contains(r.all, e) {
+			r.all = append(r.all, e)
+		}
+		return nil
+	}
+	return coffersdk.Events{ApprovalRequested: note, ApprovalApproved: note, ApprovalDenied: note, ApprovalExpired: note}
+}
+
+func (r *received) list() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.all)
+}
+
+func until(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("not in time: " + what)
+		}
+	}
+}
+
+// TestEventsBothWays runs coffer, has Ward tell it of deletions over NATS,
+// whose stream comes later than coffer, and by webhook, and receives what
+// coffer tells of approvals in both ways with the SDK.
+func TestEventsBothWays(t *testing.T) {
+	broker, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(), NoLog: true, NoSigs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go broker.Start()
+	t.Cleanup(func() { broker.Shutdown(); broker.WaitForShutdown() })
+	if !broker.ReadyForConnections(10 * time.Second) {
+		t.Fatal("NATS did not start")
+	}
+	secret, err := hail.ParseSecret(whsecTest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var byHook, byNATS received
+	hook, err := coffersdk.Webhook{Events: byHook.events(), Secrets: []string{whsecTest}}.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The app's endpoint is away at first.
+	var asked sync.Once
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		away := false
+		asked.Do(func() { away = true })
+		if away {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		hook.ServeHTTP(w, r)
+	}))
+	t.Cleanup(web.Close)
+
+	key, url := safe.GenerateKey(), casktest.URL(t, "COFFER_TEST_DATABASE_URL")
+	file := t.TempDir() + "/coffer.toml"
+	write(t, file, `
+[webhooks]
+interval = "50ms"
+allow_private_networks = true
+
+[[apps]]
+id = "app"
+webhook = { enabled = true, url = "`+web.URL+`/hooks/coffer", secrets = ["`+whsecTest+`"] }
+`)
+	ctx, stop := context.WithCancel(t.Context())
+	bound, ended := make(chan map[string]net.Addr, 1), make(chan error, 1)
+	go func() {
+		ended <- Run(ctx, []string{"-config", file}, Options{Log: io.Discard, Started: func(a map[string]net.Addr) { bound <- a }, Lookup: env(map[string]string{
+			"COFFER_DATABASE_URL": url, "COFFER_WARD_ORIGIN": "http://127.0.0.1:1", "COFFER_KEYS": "1:" + key, "COFFER_DIGEST_KEY": key,
+			"COFFER_ADDR": "127.0.0.1:0", "COFFER_INTERNAL_ADDR": "127.0.0.1:0",
+			"COFFER_EVENTS_ENABLED": "true", "COFFER_EVENTS_NATS_URL": broker.ClientURL(), "COFFER_EVENTS_INTERVAL": "50ms",
+			"COFFER_WARD_EVENTS_ENABLED": "true", "COFFER_WARD_EVENTS_NATS_URL": broker.ClientURL(), "COFFER_WARD_WEBHOOK_SECRETS": whsecTest,
+		})})
+	}()
+	var internal string
+	select {
+	case a := <-bound:
+		internal = "http://" + a["internal"].String()
+	case err := <-ended:
+		t.Fatal(err)
+	}
+	defer func() {
+		stop()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+	}()
+	db, err := cask.Open("pgx", cask.PoolConfig{URL: url}, cask.Config{Dialect: cask.Postgres})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	nc, err := natsgo.Connect(broker.ClientURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(nc.Close)
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// An invocation whose time to be decided about ran out: the job of the
+	// running coffer tells of it at once when it starts, or a minute later, so
+	// another server on the same database takes its part here.
+	seedExpired(t, db)
+	keys, err := safe.ParseKeyring(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load([]string{"-config", file}, env(map[string]string{"COFFER_DATABASE_URL": url, "COFFER_WARD_ORIGIN": "http://127.0.0.1:1", "COFFER_KEYS": "1:" + key, "COFFER_DIGEST_KEY": key, "COFFER_EVENTS_ENABLED": "true"}), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ins, err := telemetry.Setup(t.Context(), cfg.Telemetry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ins.Shutdown(context.Background()) })
+	out, err := newOutbound(cfg, db, ins, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := coffer.New(t.Context(), coffer.Options{DB: db, Identity: nobody{}, Keys: keys, DigestKey: []byte(strings.Repeat("k", 32)), Events: out.options})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.LapseApprovals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the stream of coffer's events", func() bool { _, err := js.Stream(t.Context(), "COFFER_EVENTS"); return err == nil })
+	src, err := dovenats.NewSubscription(dovenats.Config{JS: js, Stream: "COFFER_EVENTS"}, dovenats.Subscription{Topic: coffersdk.Subjects("", "app"), Group: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumer := coffersdk.NewConsumer(src, byNATS.events(), dove.ConsumerConfig{})
+	if err := consumer.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = consumer.Shutdown(context.Background()) })
+	until(t, "the event by NATS and by webhook", func() bool { return len(byNATS.list()) == 1 && len(byHook.list()) == 1 })
+	if a, b := byNATS.list(), byHook.list(); !slices.Equal(a, b) || !strings.HasPrefix(a[0], "approval.expired ") {
+		t.Errorf("%q by NATS, %q by webhook", a, b)
+	}
+
+	pub := dovenats.NewStreamPublisher(js, jetstream.StreamConfig{Name: "WARD_EVENTS", Subjects: []string{"ward.events.>"}, Duplicates: time.Minute})
+	publish := func(id string, typ event.Type, app, who string) {
+		t.Helper()
+		if err := pub.Publish(t.Context(), dove.Message{ID: id, Topic: event.Subject("", app, typ), Key: who, Payload: body(t, typ, app, who)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post := func(id string, b []byte, s hail.Secret, want int) {
+		t.Helper()
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, internal+"/hooks/ward", strings.NewReader(string(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		hail.SetHeaders(r.Header, id, time.Now(), b, s)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("webhook %s: %d, want %d", id, resp.StatusCode, want)
+		}
+	}
+	publish("e1", event.UserUpdated, "app", "user_updated")
+	publish("e2", event.UserDeleted, "app", "user_1")
+	publish("e3", event.MachineDeleted, "app", "machine_1")
+	gone := body(t, event.UserDeleted, "app", "user_2")
+	other, err := hail.ParseSecret("whsec_" + base64.StdEncoding.EncodeToString([]byte("another secret of 24 b..")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	post("e4", gone, other, http.StatusUnauthorized)
+	post("e4", gone, secret, http.StatusNoContent)
+	post("e4", gone, secret, http.StatusNoContent)
+	publish("e4", event.UserDeleted, "app", "user_2")
+	post("e5", body(t, event.MachineUpdated, "app", "machine_2"), secret, http.StatusNoContent)
+	post("e6", body(t, event.MachineDeleted, "app", "machine_3"), secret, http.StatusNoContent)
+
+	want := "machine_1 machine_3 user_1 user_2"
+	until(t, "deleted "+want, func() bool {
+		got, err := db.Get[string](t.Context(), "SELECT coalesce(string_agg(id, ' ' ORDER BY id), '') FROM deleted_principals WHERE app_id = 'app'")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got == want
+	})
+}
+
+// seedExpired puts an invocation of the app that waited for too long into
+// db, as a call and a day would.
+func seedExpired(t *testing.T, db *cask.DB) {
+	t.Helper()
+	for _, q := range []string{
+		`WITH c AS (INSERT INTO credentials (id, tenant, name, provider, kind, creator, registration_id, fingerprint)
+  VALUES ('0198c0de-0000-7000-8000-000000000001', 'app/org/org', 'main', 'github', 'token', 'alice', 'k', '') RETURNING id)
+  INSERT INTO credential_versions (credential, version, ciphertext) SELECT id, 1, 'sealed' FROM c`,
+		`INSERT INTO invocations (id, tenant, actor, actor_name, request_id, action, action_version, effect, credential, version, grantor, params, digest, state)
+  VALUES ('0198c0de-0000-7000-8000-000000000002', 'app/org/org', 'machine_9', 'robot', 'k', 'github.issues.comment', 1, 'write', '0198c0de-0000-7000-8000-000000000001', 1, 'alice', '{}', repeat('0', 64), 'waiting')`,
+		`INSERT INTO approvals (invocation, requested_at, expires_at) VALUES ('0198c0de-0000-7000-8000-000000000002', now() - interval '1 day', now() - interval '1 second')`,
+	} {
+		if _, err := db.Exec(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A webhook that arrives while coffer migrates is refused, for Ward to send
+// again.
+func TestDeletionBeforeTheServer(t *testing.T) {
+	if err := deletions(new(deleter)).Handle(t.Context(), "e1", body(t, event.UserDeleted, "app", "user_1")); err == nil {
+		t.Fatal("taken before there is a server")
+	}
+}
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

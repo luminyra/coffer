@@ -94,6 +94,56 @@ A grant that lets its subject write without approval comes back with a `warning`
 
 A registration, a grant and the lists behave as you would expect of an API: `Idempotency-Key` on the first two, `limit` and `cursor` on lists. Errors are `application/problem+json`.
 
+## Being told of approvals
+
+Coffer tells other services when an invocation waits for a manager and what became of it, so that nobody has to look at the console to find out. Both ways are off by default and can be on together:
+
+- **NATS JetStream**, with `[events]`: on `coffer.events.<app>.<type>`, in the stream `COFFER_EVENTS`, which Coffer creates when it is missing.
+- **Webhooks**, signed as [Standard Webhooks](https://www.standardwebhooks.com) describes, to the endpoint of each app in `[[apps]]`. A delivery that fails is repeated for up to `webhooks.lifetime`. Internal addresses are refused unless `webhooks.allow_private_networks` is set.
+
+| Type | When |
+|---|---|
+| `approval.requested` | An invocation waits for a manager, for the first time or again. |
+| `approval.approved` | A manager approved it. It runs once its caller repeats the call. |
+| `approval.denied` | A manager refused it, or took an approval back before it was used. |
+| `approval.expired` | Nobody decided in time, or, with `deciderId`, the approval was not used in time. It comes up to a minute after `expireTime`. |
+
+An event says who asks, for which action, with which credential by its name, who made the grant, who decided, until when, and where to look. It never has a secret, a token, a parameter, a result or the text of a reason: whoever receives it sends people to `url`. An event commits with its change and has the same ID and body both ways. It may arrive more than once, so drop an ID already handled. [event/README.md](event/README.md) has the fields and whom to notify. In Go, the SDK gives each to a function:
+
+```go
+events := coffer.Events{ApprovalRequested: func(ctx context.Context, m event.Message[event.ApprovalData]) error {
+	return notify(ctx, m.ID, m.Data.GrantorID, m.Data.URL)
+}}
+handler, err := coffer.Webhook{Events: events, Secrets: secrets}.Handler() // or coffer.NewConsumer over NATS
+```
+
+```toml
+[events]
+enabled = true
+nats = { url = "nats://nats:4222" }
+
+[[apps]]
+id = "app_..."
+webhook = { enabled = true, url = "https://app.example/hooks/coffer", secrets = ["whsec_..."], types = ["approval.*"] }
+```
+
+## When Ward deletes somebody
+
+Coffer hears of deleted users and machines with `[ward.events]`, over NATS JetStream, or `[ward.webhook]`, on the internal listener, or both. Without either it warns at startup; a deleted caller is refused all the same, but what Coffer keeps for them stays. It needs a Ward whose events are on their app's subject, `ward.events.<app>.<type>`.
+
+- Grants to them are deleted, and so are their invocations that wait or were approved and have not run. Results that only they could read are removed.
+- Grants they made to others are revoked, since nobody vouches for them any longer. A manager who stays can make them anew.
+- In a deleted user's own tenant, all grants go, the credentials are disabled and their secrets destroyed. An organization's credentials stay, whoever registered them.
+- The record of what ran stays, and so does the audit, which has each of these steps with the actor `ward` and the reason `principal_deleted`.
+
+Afterwards nothing can be granted to them or registered by them, even with an answer of Ward from before the deletion. The secrets stay valid at their provider: revoke them there.
+
+```toml
+[ward.events]
+enabled = true
+nats = { url = "nats://nats:4222" }
+```
+
 ## The web console
 
 [`web/`](web) is a static site for managers, built and deployed apart from Coffer, in English and Simplified Chinese:
@@ -137,7 +187,7 @@ Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at
 | COFFER_KEYS | Seal Safe keyring, space-separated id:base64 values with 32 random bytes per key; encrypts secrets and results |
 | COFFER_DIGEST_KEY | separate stable 32-byte base64 key for registration fingerprints |
 | COFFER_ADDR | API address, default 127.0.0.1:8174 |
-| COFFER_INTERNAL_ADDR | `/livez`, `/readyz` and `/metrics`, default 127.0.0.1:8175 |
+| COFFER_INTERNAL_ADDR | `/livez`, `/readyz`, `/metrics` and Ward's webhook, default 127.0.0.1:8175 |
 | COFFER_MCP_ENABLED | serve MCP at `/mcp`, default false |
 | COFFER_MCP_HOSTS | host names MCP clients use; needed behind a proxy on the same machine |
 | COFFER_CONSOLE_URL | where managers decide; waiting agents get a link under it |
@@ -146,6 +196,9 @@ Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at
 | COFFER_LIMITS_PER_CREDENTIAL | provider requests with one credential, default `300/1m burst=300` |
 | COFFER_RETENTION_RESULTS | how long results are kept, default 168h |
 | COFFER_RETENTION_PARAMS | how long parameters are kept, default 2160h |
+| COFFER_EVENTS_ENABLED, COFFER_EVENTS_NATS_URL | publish [the events of approvals](#being-told-of-approvals) to NATS JetStream, default false |
+| COFFER_WARD_EVENTS_ENABLED, COFFER_WARD_EVENTS_NATS_URL | hear of [whom Ward deletes](#when-ward-deletes-somebody) over NATS JetStream, default false |
+| COFFER_WARD_WEBHOOK_SECRETS | hear of the same by Ward's webhook, at `/hooks/ward` of the internal listener |
 | COFFER_TELEMETRY_OTLP_ENDPOINT | optional OTLP/gRPC collector |
 
 Each setting can also come from a flag or from the TOML file that `-config` or COFFER_CONFIG names. `coffer -h` lists them all and marks the secret ones, which the startup log redacts. `coffer check` validates the configuration and exits.

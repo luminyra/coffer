@@ -16,6 +16,7 @@ import (
 	"uuid"
 
 	"github.com/luminyra/cask"
+	"github.com/luminyra/coffer/event"
 	"github.com/luminyra/coffer/internal/action"
 	coffersdk "github.com/luminyra/coffer/sdk"
 	"github.com/luminyra/wake"
@@ -73,7 +74,7 @@ func (s *Server) invoke(ctx context.Context, c caller, key string, in coffersdk.
 	}
 
 	// What an earlier call with this key used is preferred.
-	prior, err := s.db.Get[struct{ Credential, Grant, Approver string }](ctx, `SELECT i.credential::text, i.grant_id::text AS "grant",
+	prior, err := s.db.Get[struct{ Credential, Grant, Approver string }](ctx, `SELECT i.credential::text, COALESCE(i.grant_id::text, '') AS "grant",
   COALESCE(CASE WHEN a.decision = 'approved' THEN a.decided_by END, '') AS approver
   FROM invocations i LEFT JOIN approvals a ON a.invocation = i.id
   WHERE i.tenant = @tenant AND i.actor = @caller AND i.request_id = @request`, cask.Args{"tenant": c.tenant, "caller": c.ID, "request": key})
@@ -235,11 +236,11 @@ func (h submit) Handle(ctx context.Context, in submitInvocation) (claimed, error
 	if p.Approval {
 		state, started = coffersdk.StateWaiting, "NULL"
 	}
-	result, err := db.Exec(ctx, `INSERT INTO invocations (id, tenant, actor, actor_name, request_id, action, action_version, effect,
+	result, err := db.Exec(ctx, `INSERT INTO invocations (id, tenant, actor, actor_name, actor_owner, request_id, action, action_version, effect,
   credential, version, grant_id, grantor, params, digest, state, started_at)
-  VALUES (@id, @tenant, @caller, @caller_name, @request, @action, @action_version, @effect, @credential, @version, @grant, @grantor, @params::jsonb, @digest, @state, `+started+`)
+  VALUES (@id, @tenant, @caller, @caller_name, @caller_owner, @request, @action, @action_version, @effect, @credential, @version, @grant, @grantor, @params::jsonb, @digest, @state, `+started+`)
   ON CONFLICT (tenant, actor, request_id) DO NOTHING`, cask.Args{
-		"id": out.id, "tenant": c.tenant, "caller": c.ID, "caller_name": c.Name, "request": in.key, "action": in.action.Name(),
+		"id": out.id, "tenant": c.tenant, "caller": c.ID, "caller_name": c.Name, "caller_owner": c.Owner, "request": in.key, "action": in.action.Name(),
 		"action_version": in.action.Version, "effect": string(in.action.Effect), "credential": p.Credential,
 		"version": cred.Current, "grant": p.ID, "grantor": p.Grantor, "params": string(in.params.Canonical()), "digest": digest,
 		"state": state,
@@ -253,7 +254,7 @@ func (h submit) Handle(ctx context.Context, in submitInvocation) (claimed, error
 	}
 	reason := "new"
 	if created == 0 {
-		old, err := db.Get[stored](ctx, `SELECT i.id::text, i.state, i.digest, i.grant_id::text AS "grant", i.version,
+		old, err := db.Get[stored](ctx, `SELECT i.id::text, i.state, i.digest, COALESCE(i.grant_id::text, '') AS "grant", i.version,
   COALESCE(a.decided_by, '') AS approver, COALESCE(a.expires_at > clock_timestamp(), false) AS usable
   FROM invocations i LEFT JOIN approvals a ON a.invocation = i.id
   WHERE i.tenant = @tenant AND i.actor = @caller AND i.request_id = @request FOR UPDATE OF i`, cask.Args{
@@ -288,9 +289,9 @@ func (h submit) Handle(ctx context.Context, in submitInvocation) (claimed, error
 		if reason != "asked_again" {
 			state = coffersdk.StatePending
 		}
-		if _, err := db.Exec(ctx, `UPDATE invocations SET state = @state, version = @version, grant_id = @grant, grantor = @grantor, params = @params::jsonb,
+		if _, err := db.Exec(ctx, `UPDATE invocations SET state = @state, version = @version, grant_id = @grant, grantor = @grantor, actor_owner = @owner, params = @params::jsonb,
   started_at = CASE WHEN @state = 'pending' THEN clock_timestamp() END WHERE id = @id`, cask.Args{
-			"id": out.id, "state": state, "version": cred.Current, "grant": p.ID, "grantor": p.Grantor,
+			"id": out.id, "state": state, "version": cred.Current, "grant": p.ID, "grantor": p.Grantor, "owner": c.Owner,
 			"params": string(in.params.Canonical()),
 		}); err != nil {
 			return claimed{}, err
@@ -343,10 +344,13 @@ func (h submit) wait(ctx context.Context, in submitInvocation, id string) error 
 	_, err = h.s.db.Exec(ctx, `INSERT INTO approvals (invocation, requested_at, expires_at)
   VALUES (@id, clock_timestamp(), LEAST(clock_timestamp() + @seconds * interval '1 second', @expires::timestamptz))
   ON CONFLICT (invocation) DO UPDATE SET requested_at = excluded.requested_at, expires_at = excluded.expires_at,
-  decision = NULL, decided_by = NULL, decided_at = NULL`, cask.Args{
+  decision = NULL, decided_by = NULL, decided_at = NULL, lapsed_at = NULL`, cask.Args{
 		"id": id, "seconds": int64(waitingTime / time.Second), "expires": in.permit.ExpiresAt,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return h.s.tellApproval(ctx, event.ApprovalRequested, id)
 }
 
 func inForceOr(err error) error {
@@ -390,8 +394,13 @@ type finish struct{ s *Server }
 
 func (h finish) Handle(ctx context.Context, in finishInvocation) (struct{}, error) {
 	o := in.outcome
+	// Nobody else may read the result of a caller whom ward deleted meanwhile.
+	gone, err := h.s.deleted(ctx, appOf(in.claim.tenant), in.claim.event.Actor.ID)
+	if err != nil {
+		return struct{}{}, err
+	}
 	var result *string
-	if o.State == action.Success && o.Result != nil {
+	if o.State == action.Success && o.Result != nil && !gone {
 		sealed := h.s.keys.SealStringStrict(string(o.Result), resultData(in.claim.tenant, in.claim.id))
 		result = &sealed
 	}

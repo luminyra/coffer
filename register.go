@@ -55,6 +55,9 @@ type register struct{ s *Server }
 
 func (h register) Handle(ctx context.Context, in registerCredential) (coffersdk.Credential, error) {
 	owner, by := in.Caller.tenant, in.Caller.ID
+	if err := h.s.notDeleted(ctx, owner, by); err != nil {
+		return coffersdk.Credential{}, err
+	}
 	data, err := json.Marshal([]any{owner, by, in.Key, in.Name, in.Provider, in.Kind, in.Secret, in.ExpiresAt.UTC()})
 	if err != nil {
 		return coffersdk.Credential{}, err

@@ -20,7 +20,7 @@ import { allCredentialsQuery, auditQuery, pageSize, usePages } from "@/lib/queri
 const route = getRouteApi("/audit");
 const actions = [
   "credential.register", "credential.versions", "credential.activate", "credential.disable", "credential.destroy", "credential.test", "credential.resolve", "credential.rekey",
-  "grant.create", "grant.revoke", "invocation.submit", "invocation.request", "invocation.approve", "invocation.deny", "invocation.claim", "invocation.finish", "invocation.review", "manage",
+  "grant.create", "grant.revoke", "grant.delete", "invocation.submit", "invocation.request", "invocation.approve", "invocation.deny", "invocation.claim", "invocation.finish", "invocation.review", "invocation.delete", "manage",
 ];
 const outcomes = ["success", "denied", "failed", "pending"];
 
@@ -100,13 +100,13 @@ export function Audit() {
 
 // Resource names what an event is about, with a link to its page. A refused
 // call is about no more than an action.
-function Resource({ event: { resource: r }, name }: { event: AuditEvent; name?: string }) {
+function Resource({ event: { action, resource: r }, name }: { event: AuditEvent; name?: string }) {
   const { t } = useTranslation();
   const label = useLabel();
   const className = "font-mono text-xs text-link [overflow-wrap:anywhere]";
   if (!r.id) return null;
   if (r.type === "credential") return <Link to="/credentials/$credential" params={{ credential: r.id }} className={className}>{name ?? r.id}</Link>;
-  if (r.type === "invocation") return <Link to="/invocations/$invocation" params={{ invocation: r.id }} className={className}>{r.id}</Link>;
+  if (r.type === "invocation" && action !== "invocation.delete") return <Link to="/invocations/$invocation" params={{ invocation: r.id }} className={className}>{r.id}</Link>;
   if (r.type === "action") return <span className="text-xs text-muted-foreground">{r.id === "invalid" ? t("audit.noAction") : label("actions", r.id)}</span>;
   return <span className="font-mono text-xs [overflow-wrap:anywhere] text-muted-foreground">{r.id}</span>;
 }
