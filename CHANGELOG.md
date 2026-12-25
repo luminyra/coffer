@@ -39,6 +39,10 @@ Coffer performs described actions instead of one built-in operation, and decides
 - The web console is graphite until another color is picked, so that one sees which console it is. The crumbs stand in the top bar.
 - In the web console the approvals begin with how things stand and what else needs a manager; a credential has its facts at its head, and is named in the crumbs; the filters over a list are one line.
 
+### Fixed
+
+- After a restart of PostgreSQL the first requests no longer fail with an internal error: coffer does not use a pooled connection that the server has closed, with the driver of `cask/postgres`, and begins a transaction again when its connection is lost meanwhile.
+
 ### Security
 
 - Ward is asked again right before an invocation is claimed, also about the grantor and the approver.
