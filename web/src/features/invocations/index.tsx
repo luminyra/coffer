@@ -14,6 +14,7 @@ import { Machine } from "@/components/person";
 import { State } from "@/components/state";
 import { useTarget } from "@/features/invocations/target";
 import { useFilters } from "@luminyra/console/lib/use-filters";
+import { actionIcon } from "@/lib/icons";
 import { useLabel } from "@/hooks/use-label";
 import type { Invocation } from "@/lib/api";
 import { allCredentialsQuery, invocationsQuery, pageSize, providersQuery, usePages } from "@/lib/queries";
@@ -41,7 +42,7 @@ export function Invocations() {
       meta: { className: "sm:min-w-44" },
       cell: ({ row: { original: v } }) => (
         <Link to="/invocations/$invocation" params={{ invocation: v.id }} className="group block rounded-sm outline-ring focus-visible:outline-2">
-          <TitleCell title={<span className="group-hover:text-brand-ink">{label("actions", v.action)}</span>} sub={targetOf(v) || t("invocations.removed")} />
+          <TitleCell icon={actionIcon(v.action)} title={<span className="group-hover:text-brand-ink">{label("actions", v.action)}</span>} sub={targetOf(v) || t("invocations.removed")} />
         </Link>
       ),
     }),

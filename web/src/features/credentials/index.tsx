@@ -5,7 +5,7 @@ import { Button } from "@luminyra/console/ui/button";
 import { Card } from "@luminyra/console/ui/card";
 import { When } from "@luminyra/console/when";
 import { Link } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
+import { KeyRound, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { narrowHidden, TitleCell } from "@/components/cells";
@@ -27,7 +27,7 @@ export function Credentials() {
       meta: { className: "sm:min-w-44" },
       cell: ({ row: { original: c } }) => (
         <Link to="/credentials/$credential" params={{ credential: c.id }} className="group block rounded-sm outline-ring focus-visible:outline-2">
-          <TitleCell title={<span className="group-hover:text-brand-ink">{c.name}</span>} sub={c.provider} />
+          <TitleCell icon={KeyRound} title={<span className="group-hover:text-brand-ink">{c.name}</span>} sub={c.provider} />
         </Link>
       ),
     }),
