@@ -6,16 +6,16 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/luminyra/cask v0.8.0
 	github.com/luminyra/cask/casktest v0.1.0
-	github.com/luminyra/codec v0.7.0
+	github.com/luminyra/codec v0.7.1-0.20261225164310-46bae9676e8c
 	github.com/luminyra/coffer/event v0.0.0-20261225151041-8d801a865aca
 	github.com/luminyra/coffer/sdk v0.2.4-0.20261225154858-db9671fb18be
 	github.com/luminyra/conc v0.6.0
-	github.com/luminyra/conf v0.6.0
+	github.com/luminyra/conf v0.6.1-0.20261225162657-6da6f5c34564
 	github.com/luminyra/disc v0.6.0
 	github.com/luminyra/disc/consul v0.6.0
 	github.com/luminyra/dock v0.3.0
 	github.com/luminyra/dove v0.6.0
-	github.com/luminyra/dove/nats v0.9.0
+	github.com/luminyra/dove/nats v0.9.1-0.20261225164031-edb349e68197
 	github.com/luminyra/dove/outbox v0.6.0
 	github.com/luminyra/hail v0.10.0
 	github.com/luminyra/ioc v0.4.1

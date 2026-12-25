@@ -55,6 +55,7 @@ Coffer performs described actions instead of one built-in operation, and decides
 - A result that holds the credential in URL, HTML, hex or base64 form is withheld, too.
 - A ciphertext is bound to the credential's provider and kind.
 - The audit of each tenant is a hash chain, and refusals reach the tenant that owns the machine. The check notices tenants whose events are gone and events outside the chain.
+- The configuration that coffer logs as it starts hides `events.nats.url` and `ward.events.nats.url`, which it showed with their passwords, and the user and password in any other address. An error about the configuration no longer quotes a value that is malformed or lacks its quotation marks, which may be a secret.
 
 ## [0.11.3] - 2026-12-23
 
