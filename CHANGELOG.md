@@ -6,7 +6,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Coffer performs described actions instead of one built-in operation, and decides itself who may. The schema starts anew in `0001_init.sql`: use an empty database. It needs a ward whose `/v1/authz/` answers about principals.
+Coffer performs described actions instead of one built-in operation, and decides itself who may. The schema starts anew in `0001_init.sql`: use an empty database. It needs a ward whose `/v1/authz/` answers about principals, with `authz.enabled` on, which takes the place of ward's `coffer_origin`.
 
 ### Added
 
@@ -29,6 +29,7 @@ Coffer performs described actions instead of one built-in operation, and decides
 
 ### Changed
 
+- A ward that has `authz.enabled` off is a 503, and the log names the setting. It was a 403 for everyone.
 - For `GET /v1/me` and the reads that are for managers alone, what Ward says about the caller is kept for 2 seconds after it answered. Changes and invocations ask every time.
 - Links to approvals are `<console>/#/approvals/<id>`.
 - The HTTP API and the SDK are generic: `POST /v1/invocations` replaces `invoke`, `recover` and `operations`. There is no compatibility layer.

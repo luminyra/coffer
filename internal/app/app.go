@@ -208,7 +208,7 @@ func register(c *ioc.Container, cfg Config, o Options, logger *slog.Logger) {
 		cfg := c.Need[Config]()
 		return join(cfg, c.Need[*slog.Logger]())
 	})
-	// Ward's delegation API, by name and with coffer's identity when they
+	// Ward's principal lookups, by name and with coffer's identity when they
 	// are configured.
 	c.Provide(func(c *ioc.Container) (*oteltrans.HTTPClient, error) {
 		cfg, m, ins := c.Need[Config](), c.Need[membership](), c.Need[*telemetry.Instruments]()
@@ -315,8 +315,7 @@ func newService(c *ioc.Container) (*Service, error) {
 		}
 		deleter.Store(s)
 		schedule(jobs, ins, s, logger)
-		// The calling service, such as ward checking an owner, by its
-		// certificate or service token.
+		// The calling service, by its certificate or service token.
 		handler := m.identity.HTTP(s.Handler())
 		if cfg.AccessLog {
 			handler = sl.HTTPMiddleware(logger, sl.HTTPConfig{RequestIDHeader: "X-Request-Id"})(handler)

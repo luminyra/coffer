@@ -34,7 +34,7 @@ require (
 	github.com/luminyra/trans v0.8.0
 	github.com/luminyra/veto v0.4.0
 	github.com/luminyra/wake v0.3.1-0.20261223124656-a2ce32da4c67
-	github.com/luminyra/ward/authz v0.1.1-0.20261223125303-b404298c17a9
+	github.com/luminyra/ward/authz v0.2.1-0.20261225141324-01c162e0fea8
 	github.com/luminyra/ward/event v0.4.1-0.20261225143237-0969fee907f8
 	github.com/luminyra/ward/sdk v0.10.1-0.20261225145857-1686f48eb1c5
 	github.com/luminyra/writ v0.5.0
