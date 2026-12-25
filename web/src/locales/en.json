@@ -185,10 +185,7 @@
     "unreachable": "coffer cannot be reached. Check the connection and try again."
   },
   "filters": {
-    "any": "Any",
-    "clear": "Clear filters",
     "from": "From",
-    "more": "Filters",
     "to": "To"
   },
   "finder": {

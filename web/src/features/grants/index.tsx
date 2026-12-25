@@ -12,13 +12,13 @@ import { cn } from "cn";
 import { useTranslation } from "react-i18next";
 
 import { narrowHidden, narrowOnly, pinned, TitleCell } from "@/components/cells";
-import { Filters, PickFilter, TextFilter } from "@/components/filters";
+import { Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
 import { Note } from "@/components/note";
 import { Machine, Person } from "@/components/person";
 import { State } from "@/components/state";
 import { CreateGrant } from "@/features/grants/create-grant";
 import { scopeText } from "@/features/invocations/target";
-import { useFilters } from "@/hooks/use-filters";
+import { useFilters } from "@luminyra/console/lib/use-filters";
 import { useLabel } from "@/hooks/use-label";
 import { api, enc, type Grant } from "@/lib/api";
 import { soon } from "@/lib/days";

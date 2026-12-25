@@ -184,10 +184,7 @@
     "unreachable": "连不上 coffer，请检查网络后重试。"
   },
   "filters": {
-    "any": "不限",
-    "clear": "清除筛选",
     "from": "从",
-    "more": "筛选",
     "to": "到"
   },
   "finder": {

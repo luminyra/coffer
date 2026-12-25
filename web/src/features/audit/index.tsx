@@ -8,10 +8,10 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { Id } from "@/components/cells";
-import { DayFilter, Filters, PickFilter, TextFilter } from "@/components/filters";
+import { DayFilter, Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
 import { Person } from "@/components/person";
 import { State } from "@/components/state";
-import { useFilters } from "@/hooks/use-filters";
+import { useFilters } from "@luminyra/console/lib/use-filters";
 import { useLabel } from "@/hooks/use-label";
 import type { AuditEvent } from "@/lib/api";
 import { span } from "@/lib/days";

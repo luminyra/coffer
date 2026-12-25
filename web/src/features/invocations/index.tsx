@@ -9,11 +9,11 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 
 import { Id, narrowHidden, TitleCell } from "@/components/cells";
-import { Filters, PickFilter, TextFilter } from "@/components/filters";
+import { Filters, PickFilter, TextFilter } from "@luminyra/console/filters";
 import { Machine } from "@/components/person";
 import { State } from "@/components/state";
 import { useTarget } from "@/features/invocations/target";
-import { useFilters } from "@/hooks/use-filters";
+import { useFilters } from "@luminyra/console/lib/use-filters";
 import { useLabel } from "@/hooks/use-label";
 import type { Invocation } from "@/lib/api";
 import { allCredentialsQuery, invocationsQuery, pageSize, providersQuery, usePages } from "@/lib/queries";

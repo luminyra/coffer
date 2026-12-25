@@ -23,6 +23,7 @@ Coffer performs described actions instead of one built-in operation, and decides
 - A web console in `web/`, for approvals, credentials, grants, invocations and the audit, with an nginx image of its own. Its `config.json` takes a `look_domain`, with which it shares the language, the scheme and the theme color with the other consoles, and the first two with ward's login page.
 - `COFFER_CORS_ORIGINS` admits the console's origin, `GET /v1/me` says who is signed in, and `GET /v1/invocations?reviewed=false` leaves out reviewed ones.
 - `Invocation.Hidden` and `Grant.Hidden` point out characters that do not show, and `Grant.Warning` a grant to write without approval.
+- The web console leads to the other consoles of the deployment, from a menu beside its name and from the search, where its `config.json` names them in `consoles` (`CONSOLES` in the image).
 
 ### Changed
 
@@ -32,6 +33,7 @@ Coffer performs described actions instead of one built-in operation, and decides
 - Results are encrypted and kept for 7 days, parameters for 90.
 - Refused requests say what is wrong with them. The SDK's errors carry that text, and `ErrLimited` is new.
 - `coffer rekey` covers results.
+- The web console is graphite until another color is picked, so that one sees which console it is. The crumbs stand in the top bar.
 
 ### Security
 
