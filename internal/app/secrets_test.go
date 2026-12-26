@@ -26,7 +26,7 @@ database.url = "postgres://coffer:hunter2@127.0.0.1:1/coffer"
 events = { enabled = true, nats.url = "nats://nats:hunter2@127.0.0.1:1" }
 ward.events = { enabled = true, nats.url = "nats://nats:hunter2@127.0.0.1:1" }
 ward.webhook = { secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"], app_secrets.shop = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"] }
-ward.secret_keys.shop = "sk_1"
+ward.secret_keys.shop = "rk_1"
 apps = [{ id = "shop", webhook = { enabled = true, url = "https://user:hunter2@shop.test/hook", secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"] } }]
 `,
 		Run: func(ctx context.Context, args []string, out io.Writer) error {

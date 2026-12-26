@@ -56,11 +56,7 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 		}
 		return app.DeletePrincipals(ctx, args[2:], o, stdout)
 	case "check":
-		if _, err := app.Load(args[1:], lookup, stdout); err != nil {
-			return err
-		}
-		_, err := fmt.Fprintln(stdout, "configuration ok")
-		return err
+		return app.Check(ctx, args[1:], o, stdout)
 	case "version":
 		_, err := fmt.Fprintln(stdout, srv.Version())
 		return err

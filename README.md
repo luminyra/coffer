@@ -147,11 +147,11 @@ enabled = true
 nats = { url = "nats://nats:4222" }
 ```
 
-**Deletions that Coffer never heard of**, from before you turned either on or during an outage longer than Ward keeps its events, leave nothing usable: Ward no longer vouches for the caller or the grantor. But what is stored stays, the secrets of a user's own tenant included. Coffer finds them by asking Ward about everybody it keeps something of, one app at a time. Give it a secret key of the app at Ward, which `coffer principal delete` alone uses:
+**Deletions that Coffer never heard of**, from before you turned either on or during an outage longer than Ward keeps its events, leave nothing usable: Ward no longer vouches for the caller or the grantor. But what is stored stays, the secrets of a user's own tenant included. Coffer finds them by asking Ward about everybody it keeps something of, one app at a time. Give it a secret key of the app at Ward that only reads, `rk_`, which `coffer principal delete` alone uses. Coffer does not start with a full key, `sk_`, which could give a user of the app any role; `coffer check` asks Ward whether each key is its app's and only reads:
 
 ```toml
 [ward]
-secret_keys = { "0198c0de-…" = "sk_…" }  # by the app's ID
+secret_keys = { "0198c0de-…" = "rk_…" }  # by the app's ID
 ```
 
 ```sh
@@ -227,10 +227,10 @@ Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at
 | COFFER_EVENTS_ENABLED, COFFER_EVENTS_NATS_URL | publish [the events of approvals](#being-told-of-approvals) to NATS JetStream, default false |
 | COFFER_WARD_EVENTS_ENABLED, COFFER_WARD_EVENTS_NATS_URL | hear of [whom Ward deletes](#when-ward-deletes-somebody) over NATS JetStream, default false |
 | COFFER_WARD_WEBHOOK_SECRETS | hear of the same by Ward's webhook, at `/hooks/ward` of the internal listener |
-| `ward.secret_keys`, in the file | the apps' secret keys at Ward, for [`coffer principal delete`](#when-ward-deletes-somebody) alone |
+| `ward.secret_keys`, in the file | the apps' secret keys at Ward that only read, `rk_`, for [`coffer principal delete`](#when-ward-deletes-somebody) alone |
 | COFFER_TELEMETRY_OTLP_ENDPOINT | optional OTLP/gRPC collector |
 
-Each setting can also come from a flag or from the TOML file that `-config` or COFFER_CONFIG names. `coffer -h` lists them all and marks the secret ones, which the startup log redacts. `coffer check` validates the configuration and exits.
+Each setting can also come from a flag or from the TOML file that `-config` or COFFER_CONFIG names. `coffer -h` lists them all and marks the secret ones, which the startup log redacts. `coffer check` validates the configuration, asks Ward about the keys in `ward.secret_keys` if there are any, and exits.
 
 **Discovery and service identity.** With `[discovery]` (`COFFER_DISCOVERY_ENABLED`, `COFFER_DISCOVERY_ADDRESS` such as `coffer:8174`, `COFFER_DISCOVERY_CONSUL_ADDR`), Coffer registers its API in Consul as `coffer` while it is ready and withdraws it before it drains, so that other services reach it as `disc:///coffer`; and `ward_origin = "disc:///ward-http"` reaches Ward's HTTP instances the same way. With `[identity]` ([seal/workload](https://github.com/luminyra/seal/tree/main/workload): certificate, key and authorities of the platform), the API serves mutual TLS as `spiffe://<trust_domain>/coffer`, Coffer calls Ward with its certificate and, with `identity.tokens.client_secret`, a service token, and it learns from a caller's certificate or token which service is calling. Ward then admits only coffer and atoll to `/v1/authz/`. Calls to Ward get a span, retries and a breaker either way. In the SDK, `coffer.NewWithClient(origin, client)` takes a client with such an identity.
 

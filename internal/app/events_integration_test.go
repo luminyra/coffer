@@ -281,7 +281,7 @@ const (
 	stays  = "0198c0de-0000-7000-8000-00000000000a"
 	leaver = "machine_0198c0de-0000-7000-8000-00000000000b"
 	unsure = "machine_0198c0de-0000-7000-8000-00000000000c"
-	appKey = "sk_app"
+	appKey = "rk_app"
 	// newcomer was made after the others.
 	newcomer = "0198c0df-0000-7000-8000-00000000000d"
 )
@@ -290,10 +290,12 @@ const (
 // in there alone, and nothing else about unsure.
 func fakeWard(t *testing.T, there ...string) *httptest.Server {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /oauth2/revoke", func(w http.ResponseWriter, r *http.Request) {
-		if r.PostFormValue("client_id") != "app" || r.PostFormValue("client_secret") != appKey {
+	mux.HandleFunc("GET /v1/access/key", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+appKey {
 			w.WriteHeader(http.StatusUnauthorized)
+			return
 		}
+		_, _ = io.WriteString(w, `{"appId":"app","readOnly":true}`)
 	})
 	mux.HandleFunc("GET /v1/{kind}/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, reason := r.PathValue("id"), "USER_NOT_FOUND"
@@ -358,7 +360,7 @@ func TestDeletePrincipals(t *testing.T) {
 	if out, err := run(ward, appKey, "app"); !errors.Is(err, leavers.ErrIncomplete) || !strings.Contains(out, leaver) || !strings.Contains(out, "requests that wait: 1") {
 		t.Errorf("listed %q, %v", out, err)
 	}
-	if _, err := run(ward, "sk_other", "app", "-yes"); err == nil {
+	if _, err := run(ward, "rk_other", "app", "-yes"); err == nil {
 		t.Error("took another app's key")
 	}
 	if _, err := run(empty, appKey, "app", "-yes"); err == nil {

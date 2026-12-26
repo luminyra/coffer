@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"net/url"
 	"os"
@@ -218,10 +219,11 @@ func subjectPrefix(s string) error {
 type Ward struct {
 	Events  WardEvents  `toml:"events" env:"EVENTS"`
 	Webhook WardWebhook `toml:"webhook" env:"WEBHOOK"`
-	// SecretKeys are the apps' sk_ secret keys at Ward, by app ID, with
-	// which "coffer principal delete" asks who was deleted. The coffer that
-	// serves does not use them.
-	SecretKeys map[string]string `toml:"secret_keys" secret:"true" usage:"the apps' sk_ secret keys at Ward, by app ID, for coffer principal delete"`
+	// SecretKeys are the apps' secret keys at Ward that only read, rk_, by app
+	// ID, with which "coffer principal delete" asks who was deleted. The coffer
+	// that serves does not use them. A full key, sk_, is refused: it could give
+	// a user of the app any role.
+	SecretKeys map[string]string `toml:"secret_keys" secret:"true" usage:"the apps' rk_ keys at Ward, which only read, by app ID, for coffer principal delete"`
 }
 
 // WardEvents reads user.deleted and machine.deleted from Ward's stream in
@@ -255,13 +257,25 @@ func (w WardWebhook) configured() bool { return len(w.Secrets)+len(w.AppSecrets)
 // hookPath is a path that is no pattern of http.ServeMux.
 var hookPath = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)+$`)
 
+// readsOnly checks that key looks like a secret key of app at Ward that only
+// reads. [Check] asks Ward whether it is one.
+func readsOnly(app, key string) error {
+	switch {
+	case strings.HasPrefix(key, "sk_"):
+		return veto.Fail("SECRET", "has a full key for "+app+", sk_, which can change users: make one at Ward that only reads, rk_, and revoke this one if nothing else uses it")
+	case !strings.HasPrefix(key, "rk_"):
+		return veto.Fail("SECRET", "has no key for "+app+" that Ward issued and that only reads, starting with rk_")
+	}
+	return nil
+}
+
 func (c Config) validateWard() error {
 	e, h := c.Ward.Events, c.Ward.Webhook
 	return veto.All(
 		veto.Field("ward.secret_keys", c.Ward.SecretKeys, func(m map[string]string) error {
-			for app, key := range m {
-				if !strings.HasPrefix(key, "sk_") {
-					return veto.Fail("SECRET", "has no key for "+app+" that Ward issued, starting with sk_")
+			for _, app := range slices.Sorted(maps.Keys(m)) {
+				if err := readsOnly(app, m[app]); err != nil {
+					return err
 				}
 			}
 			return nil

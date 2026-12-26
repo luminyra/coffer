@@ -29,6 +29,7 @@ Coffer performs described actions instead of one built-in operation, and decides
 
 ### Changed
 
+- **Breaking:** the keys in `ward.secret_keys`, for `coffer principal delete`, must only read, `rk_`, which takes ward's of 26 December 2026 or later. With a full key, `sk_`, Coffer does not start, and says which app's it is: make a read-only one at ward, put it in its place, and revoke the old one. `coffer check` asks Ward whether each key is its app's and only reads, and fails, with an error of its own, when Ward does not answer. Without keys it still connects to nothing.
 - A ward that has `authz.enabled` off is a 503, and the log names the setting. It was a 403 for everyone.
 - For `GET /v1/me` and the reads that are for managers alone, what Ward says about the caller is kept for 2 seconds after it answered. Changes and invocations ask every time.
 - Links to approvals are `<console>/#/approvals/<id>`.
