@@ -66,6 +66,14 @@ Coffer performs described actions instead of one built-in operation, and decides
 - **Breaking:** `telemetry.otlp_endpoint` must be `host:port` or a gRPC target such as `dns:///collector:4317`; one with `http://`, `https://` or a password is refused at the start, without quoting it. A NATS URL needs a scheme or a port, as in `nats://nats` or `nats:4222`: a password in its place was looked up as the name of a server, and the log told it.
 - `coffer check` finds a malformed `events.nats.url` or `ward.events.nats.url`, such as a host name alone, and so does the start, before it connects to anything. Until now only the attempt to connect did.
 
+## [event 0.1.0] - 2026-12-27
+
+Released as `event/v0.1.0`.
+
+### Added
+
+- event: the module `github.com/luminyra/coffer/event` describes the events of approvals: requested, approved, denied, expired and canceled.
+
 ## [0.11.3] - 2026-12-23
 
 Released as `v0.11.3`.
