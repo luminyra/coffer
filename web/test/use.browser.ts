@@ -25,10 +25,10 @@ describe("a decision", { concurrency: 3 }, () => {
 
   test("names every hidden character in its place and says how many there are", async () => {
     const { page, close } = await open(`approvals/${sneaky}`);
-    assert.match(await page.locator("[role=alert]").first().innerText(), /11 characters that do not show/);
+    assert.match(await page.locator("[data-slot=record] [role=alert]").first().innerText(), /11 characters that do not show/);
     const marks = page.getByRole("group", { name: "Text" }).locator("mark");
     assert.deepEqual(await marks.allInnerTexts(), ["U+200B", "U+200B", "U+00A0", "U+E0064", "U+E0065", "U+E0070", "U+E006C", "U+E006F", "U+E0079"]);
-    const text = await page.locator("main").innerText();
+    const text = await page.locator("[data-slot=record]").innerText();
     assert.match(text, /Merging can wait\s*U\+00A0\s*until Monday/);
     assert.match(text, /release\s*U\+200B\s*-bot\s*U\+202E\s*gnp\.exe/);
     assert.doesNotMatch(await page.content(), /[\u200b\u202e\u{e0000}-\u{e007f}]/u, "none of them is on the page itself");
@@ -43,7 +43,7 @@ describe("a decision", { concurrency: 3 }, () => {
     });
     await page.goto(`${base}/#/approvals/${plain}`);
     await page.getByText("This call holds 57 characters that do not show").waitFor();
-    assert.equal(await page.locator("mark[data-hidden]").count(), 57);
+    assert.equal(await page.locator("[data-slot=record] mark[data-hidden]").count(), 57);
     assert.doesNotMatch(await page.getByRole("group", { name: "Text" }).innerText(), /\p{M}{4}/u);
     await close();
   });
@@ -177,7 +177,7 @@ describe("changes that cannot be undone", { concurrency: 3 }, () => {
   test("a check of an unknown outcome records what was found", async () => {
     const { page, sent, close } = await open(`invocations/${uid(35)}`);
     await page.getByRole("button", { name: "Record a check", exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator("[role=dialog][data-nested]");
     await dialog.getByRole("combobox").click();
     await page.getByRole("option").first().click();
     await dialog.getByRole("textbox").fill("comment-42");
@@ -253,7 +253,7 @@ describe("a secret", { concurrency: 3 }, () => {
     const said: string[] = [];
     page.on("console", (m) => said.push(m.text()));
     await page.getByRole("button", { name: "Register credential" }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog", { name: "Register credential" });
     const field = dialog.getByLabel("Secret", { exact: true });
     assert.equal(await field.getAttribute("autocomplete"), "off");
     assert.equal(await field.evaluate((e) => getComputedStyle(e).getPropertyValue("-webkit-text-security")), "disc", "it shows dots");
@@ -264,7 +264,9 @@ describe("a secret", { concurrency: 3 }, () => {
     assert.equal(sent.length, 0);
     await field.fill(secret);
     await dialog.getByRole("button", { name: "Register credential" }).click();
-    await dialog.waitFor({ state: "hidden" });
+    // The form goes away, and the new credential opens in its place.
+    await page.locator("[data-slot=record]").waitFor();
+    await page.waitForFunction(() => document.querySelectorAll("[role=dialog]").length === 1);
     assert.deepEqual(sent.map((s) => [s.path, s.body.secret]), [["/v1/credentials", secret]]);
     assert.deepEqual(await held(page), []);
     assert.ok(!said.join("\n").includes(secret));
@@ -278,7 +280,7 @@ describe("a secret", { concurrency: 3 }, () => {
     // pass it on either.
     await page.route("**/versions", (route) => route.fulfill({ status: 500, contentType: "application/problem+json", body: JSON.stringify({ detail: `bad secret ${secret}` }) }));
     await page.getByRole("button", { name: "Rotate", exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator("[role=dialog][data-nested]");
     await dialog.getByLabel("Secret", { exact: true }).fill(secret);
     await dialog.getByRole("button", { name: "Store" }).click();
     await dialog.getByText("coffer failed").waitFor();
@@ -374,7 +376,7 @@ describe("by the keyboard", { concurrency: 3 }, () => {
       assert.ok(at.seen, `${at.name} shows the focus`);
       reached.push(at.name);
     }
-    for (const name of ["Credentials of", "Approvals", "Audit", "Search", "Approve", "Deny"]) assert.ok(reached.some((r) => r.includes(name)), `${name} is reached, of ${reached}`);
+    for (const name of ["Approve", "Deny", "Close"]) assert.ok(reached.some((r) => r.includes(name)), `${name} is reached, of ${reached}`);
     await close();
   });
 
