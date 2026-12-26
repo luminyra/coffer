@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-27
+
+Released as `v0.12.0`.
+
 Coffer performs described actions instead of one built-in operation, and decides itself who may. The schema starts anew in `0001_init.sql`: use an empty database. It needs a ward whose `/v1/authz/` answers about principals, with `authz.enabled` on, which takes the place of ward's `coffer_origin`.
 
 ### Added
