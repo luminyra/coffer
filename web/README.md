@@ -31,9 +31,9 @@ The look, the shell, tables, forms and dialogs, and signing in at ward, switchin
 - **A secret is only typed.** `SecretInput` is not controlled by React, so the value is in no attribute, and it is not offered to autofill. The value is dropped from what the page keeps of the request once it is sent, and from the field as its form closes, whether that worked or not. No API returns one.
 - **A change is made once.** Its idempotency key stays the same until Coffer has answered (`src/lib/idempotency.ts`), so a form sent again after the network failed repeats the first attempt. The key is kept by the open page: after a reload, look at the list first.
 
-## In bridge
+## In deck
 
-[bridge](https://github.com/luminyra/bridge), the console of all services, shows these pages too. It installs this directory from git as `coffer-console` and imports `coffer-console/embed` (`src/embed.tsx`): the whole console without its frame, and a card for its first page (`src/features/embed`). bridge signs the managers in to the app of the machines, and keeps a session there for Coffer alone. The organization is switched here through bridge (`src/lib/ward.ts`), and the one picked last holds in both consoles only where they share an origin. [Embedding a console](https://github.com/luminyra/theme/blob/main/console/README.md#embedding-a-console) says how the two fit together. `src/app.tsx` and `src/main.tsx` are of the console that stands alone.
+[deck](https://github.com/luminyra/deck), the console of all services, shows these pages too. It installs this directory from git as `coffer-console` and imports `coffer-console/embed` (`src/embed.tsx`): the whole console without its frame, and a card for its first page (`src/features/embed`). deck signs the managers in to the app of the machines, and keeps a session there for Coffer alone. The organization is switched here through deck (`src/lib/ward.ts`), and the one picked last holds in both consoles only where they share an origin. [Embedding a console](https://github.com/luminyra/theme/blob/main/console/README.md#embedding-a-console) says how the two fit together. `src/app.tsx` and `src/main.tsx` are of the console that stands alone.
 
 ## Configure
 

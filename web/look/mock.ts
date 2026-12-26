@@ -152,7 +152,7 @@ const answerWith = (res: ServerResponse) => (v: unknown, status = 200) => {
 };
 
 // ward is the ward of the made-up managers, as far as their app and their
-// sessions go. bridge's preview, which signs them in to that app, asks it too.
+// sessions go. deck's preview, which signs them in to that app, asks it too.
 export const ward = {
   client,
   // token answers the form of a token request; nonce is the sign-in's, and
@@ -203,7 +203,7 @@ async function ask(req: IncomingMessage, res: ServerResponse, next: Connect.Next
 }
 
 // api is coffer's API alone. A state other than the usual is in the address,
-// as /look-error/v1/approvals. bridge's preview has it too.
+// as /look-error/v1/approvals. deck's preview has it too.
 export const api: Connect.NextHandleFunction = (req, res, next) => void ask(req, res, next).catch(next);
 
 export function mock(): Plugin {
