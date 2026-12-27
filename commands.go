@@ -35,21 +35,22 @@ import (
 // command runs, and a refused invocation is audited outside any
 // transaction.
 type commands struct {
-	register writ.Command[registerCredential, coffersdk.Credential]
-	rotate   writ.Command[rotateCredential, coffersdk.Credential]
-	activate writ.Command[activateCredential, coffersdk.Credential]
-	disable  writ.Command[disableCredential, coffersdk.Credential]
-	destroy  writ.Command[destroyVersion, coffersdk.Credential]
-	grant    writ.Command[makeGrant, string]
-	revoke   writ.Command[revokeGrant, struct{}]
-	submit   writ.Command[submitInvocation, claimed]
-	finish   writ.Command[finishInvocation, struct{}]
-	decide   writ.Command[decideInvocation, coffersdk.Invocation]
-	resolve  writ.Command[resolveInvocation, coffersdk.Invocation]
-	sweep    writ.Command[sweepPending, int]
-	reseal   writ.Command[resealValue, bool]
-	lapse    writ.Command[lapseApprovals, int]
-	forget   writ.Command[deletePrincipal, int]
+	register  writ.Command[registerCredential, coffersdk.Credential]
+	rotate    writ.Command[rotateCredential, coffersdk.Credential]
+	activate  writ.Command[activateCredential, coffersdk.Credential]
+	disable   writ.Command[disableCredential, coffersdk.Credential]
+	destroy   writ.Command[destroyVersion, coffersdk.Credential]
+	grant     writ.Command[makeGrant, string]
+	revoke    writ.Command[revokeGrant, struct{}]
+	submit    writ.Command[submitInvocation, claimed]
+	finish    writ.Command[finishInvocation, struct{}]
+	decide    writ.Command[decideInvocation, coffersdk.Invocation]
+	resolve   writ.Command[resolveInvocation, coffersdk.Invocation]
+	sweep     writ.Command[sweepPending, int]
+	reseal    writ.Command[resealValue, bool]
+	lapse     writ.Command[lapseApprovals, int]
+	forget    writ.Command[deletePrincipal, int]
+	forgetApp writ.Command[deleteApp, int]
 }
 
 func (s *Server) buildCommands(layers []writ.Layer, events *EventOptions) {
@@ -59,21 +60,22 @@ func (s *Server) buildCommands(layers []writ.Layer, events *EventOptions) {
 		writ.CommitTo(s.db, append([]writ.Sink{s.auditSink}, events.sinks(s.db)...)...),
 	)
 	s.cmd = commands{
-		register: writ.NewCommand("credentials.Register", register{s}, chain...),
-		rotate:   writ.NewCommand("credentials.Rotate", rotate{s}, chain...),
-		activate: writ.NewCommand("credentials.Activate", activate{s}, chain...),
-		disable:  writ.NewCommand("credentials.Disable", disable{s}, chain...),
-		destroy:  writ.NewCommand("credentials.Destroy", destroy{s}, chain...),
-		grant:    writ.NewCommand("grants.Create", grant{s}, chain...),
-		revoke:   writ.NewCommand("grants.Revoke", revoke{s}, chain...),
-		submit:   writ.NewCommand("invocations.Submit", submit{s}, chain...),
-		finish:   writ.NewCommand("invocations.Finish", finish{s}, chain...),
-		decide:   writ.NewCommand("invocations.Decide", decide{s}, chain...),
-		resolve:  writ.NewCommand("invocations.Resolve", resolve{s}, chain...),
-		sweep:    writ.NewCommand("invocations.Sweep", sweep{s}, chain...),
-		reseal:   writ.NewCommand("credentials.Reseal", reseal{s}, chain...),
-		lapse:    writ.NewCommand("approvals.Lapse", lapse{s}, chain...),
-		forget:   writ.NewCommand("principals.Delete", forget{s}, chain...),
+		register:  writ.NewCommand("credentials.Register", register{s}, chain...),
+		rotate:    writ.NewCommand("credentials.Rotate", rotate{s}, chain...),
+		activate:  writ.NewCommand("credentials.Activate", activate{s}, chain...),
+		disable:   writ.NewCommand("credentials.Disable", disable{s}, chain...),
+		destroy:   writ.NewCommand("credentials.Destroy", destroy{s}, chain...),
+		grant:     writ.NewCommand("grants.Create", grant{s}, chain...),
+		revoke:    writ.NewCommand("grants.Revoke", revoke{s}, chain...),
+		submit:    writ.NewCommand("invocations.Submit", submit{s}, chain...),
+		finish:    writ.NewCommand("invocations.Finish", finish{s}, chain...),
+		decide:    writ.NewCommand("invocations.Decide", decide{s}, chain...),
+		resolve:   writ.NewCommand("invocations.Resolve", resolve{s}, chain...),
+		sweep:     writ.NewCommand("invocations.Sweep", sweep{s}, chain...),
+		reseal:    writ.NewCommand("credentials.Reseal", reseal{s}, chain...),
+		lapse:     writ.NewCommand("approvals.Lapse", lapse{s}, chain...),
+		forget:    writ.NewCommand("principals.Delete", forget{s}, chain...),
+		forgetApp: writ.NewCommand("apps.Delete", forgetApp{s}, chain...),
 	}
 }
 

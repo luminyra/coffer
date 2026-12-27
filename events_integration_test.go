@@ -397,6 +397,64 @@ func TestPrincipals(t *testing.T) {
 	}
 }
 
+// With an app everything of it goes that could still be used, in every tenant,
+// and nothing of an app whose ID is like its.
+func TestAppDeleted(t *testing.T) {
+	w, ctx := newWorld(t, telling(t, everything)), t.Context()
+	main := w.register("alice", "main")
+	w.grant("alice", "robot", main, "github.issues.list")
+	w.grant("alice", "robot", main, "github.issues.comment")
+	mine := w.register("dora", "mine")
+	w.grant("dora", "doras", mine, "github.issues.comment")
+	theirs := w.register("other", "main")
+	must(w.c.Invoke(ctx, "robot", "k1", list))(t)
+	must(w.c.Invoke(ctx, "robot", "k2", comment))(t)
+	must(w.c.Invoke(ctx, "doras", "k", comment))(t)
+	elsewhere := w.elsewhere()
+
+	for _, app := range []string{"", "app/org"} {
+		if err := w.AppDeleted(ctx, app, time.Now()); !errors.Is(err, coffersdk.ErrInvalid) {
+			t.Errorf("%q: %v", app, err)
+		}
+	}
+	for range 2 { // told again, it changes nothing.
+		if err := w.AppDeleted(ctx, "app", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := w.VerifyAudit(ctx); err != nil || n == 0 {
+		t.Fatal(n, err)
+	}
+	elsewhere()
+	const of = "starts_with(tenant, 'app/')"
+	for what, query := range map[string]string{
+		"grants": "SELECT count(*) FROM grants WHERE " + of, "credentials in use": "SELECT count(*) FROM credentials WHERE disabled_at IS NULL AND " + of,
+		"secrets": "SELECT count(*) FROM credential_versions v JOIN credentials c ON c.id = v.credential WHERE v.ciphertext IS NOT NULL AND " + of,
+		"waiting": "SELECT count(*) FROM invocations WHERE state IN ('waiting', 'approved') AND " + of,
+		"results": "SELECT count(*) FROM invocations WHERE result IS NOT NULL AND " + of,
+	} {
+		if n := w.count(query); n != 0 {
+			t.Errorf("%d %s are left", n, what)
+		}
+	}
+	if n := w.count("SELECT count(*) FROM invocations WHERE " + of); n != 1 {
+		t.Errorf("%d records of what ran, want 1", n)
+	}
+	if n := w.count("SELECT count(*) FROM credentials c JOIN credential_versions v ON c.id = v.credential WHERE c.id = $1 AND c.disabled_at IS NULL AND v.ciphertext IS NOT NULL", theirs.ID); n != 1 {
+		t.Error("another app's credential is gone")
+	}
+	if got := w.events(orgTenant); !slices.Contains(got, "ward credential.destroy success app_deleted") {
+		t.Errorf("%q", got)
+	}
+	// Ward still vouches for them, as if its answer were older.
+	if _, err := w.c.Register(ctx, "alice", w.key(), coffersdk.Registration{Name: "late", Provider: "github", Kind: "token", Secret: secret}); !errors.Is(err, coffersdk.ErrDenied) {
+		t.Errorf("a credential of a deleted app: %v", err)
+	}
+	if _, err := w.c.Invoke(ctx, "robot", "late", list); !errors.Is(err, coffersdk.ErrDenied) {
+		t.Errorf("a call of a deleted app: %v", err)
+	}
+}
+
 // A manager's grants to others end with them, but stay to be looked at.
 func TestDeletedManager(t *testing.T) {
 	w, ctx := newWorld(t, telling(t, everything)), t.Context()

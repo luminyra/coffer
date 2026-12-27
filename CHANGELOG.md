@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **When Ward deletes an app, Coffer destroys its secrets**: the credentials of the app are disabled and their secrets destroyed, those of its organizations too, and its grants, waiting invocations and results are deleted. The audit and the record of what ran stay. It hears of it over NATS with `[ward.events]`, or by a webhook of Ward's configuration, and needs a Ward that sends `app.deleted`. `Server.AppDeleted` does it for a program of your own. There is nothing to configure and no database change; apps deleted before are not found by it.
+
 ## [0.13.0] - 2026-12-27
 
 Released as `v0.13.0`.

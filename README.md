@@ -137,6 +137,8 @@ Coffer hears of deleted users and machines with `[ward.events]`, over NATS JetSt
 - In a deleted user's own tenant, all grants go, the credentials are disabled and their secrets destroyed. An organization's credentials stay, whoever registered them.
 - The record of what ran stays, and so does the audit, which has each of these steps with the actor `ward` and the reason `principal_deleted`.
 
+**When Ward deletes an app**, with `app.deleted`, Coffer asks Ward whether the app is gone, and then removes everything of it that could still be used, those of its organizations too: every grant, every invocation that waits and every result is deleted, every credential is disabled and its secrets are destroyed. Nothing can be registered, granted or invoked in it afterwards. The record of what ran and the audit stay, with the reason `app_deleted`. The event comes over NATS, and to a webhook of Ward's own configuration, whose secret goes in `ward.webhook.secrets`; the app's own webhook at Ward cannot hear of it.
+
 The parameters of what ran stay until COFFER_RETENTION_PARAMS is over, like everybody's.
 
 Afterwards nothing can be granted to them or registered by them, even with an answer of Ward from before the deletion. The secrets stay valid at their provider: revoke them there.

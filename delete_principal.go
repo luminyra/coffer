@@ -113,8 +113,62 @@ func (in deletePrincipal) Validate() error {
 	return nil
 }
 
-// deletedReason is the reason of what the audit says about a deletion.
-const deletedReason = "principal_deleted"
+// The reasons of what the audit says about a deletion.
+const (
+	deletedReason    = "principal_deleted"
+	appDeletedReason = "app_deleted"
+)
+
+// AppDeleted removes what coffer keeps for an app that ward deleted: all of its
+// grants and waiting invocations and every result are deleted, those of its
+// organizations too, and the credentials are disabled and their secrets destroyed.
+// Nothing can be granted or registered in it afterwards. The audit stays, and has
+// each of these steps, and so does the record of the invocations that ran. A
+// deletion that is told again changes nothing.
+func (s *Server) AppDeleted(ctx context.Context, app string, at time.Time) error {
+	if strings.Contains(app, "/") {
+		return refuse(coffersdk.ErrInvalid, "the app has no slash")
+	}
+	_, err := s.cmd.forgetApp.Handle(ctx, deleteApp{app: app, at: at})
+	return err
+}
+
+type deleteApp struct {
+	app string
+	at  time.Time
+}
+
+func (in deleteApp) Validate() error {
+	if in.app == "" {
+		return refuse(coffersdk.ErrInvalid, "an app is required")
+	}
+	return nil
+}
+
+type forgetApp struct{ s *Server }
+
+func (h forgetApp) Handle(ctx context.Context, in deleteApp) (int, error) {
+	const all = "starts_with(tenant, @app || '/')"
+	return forget{h.s}.remove(ctx, in.app, everybody, in.at, removal{
+		reason: appDeletedReason, own: all, held: all, given: "false", theirs: all,
+		kind: "app", id: in.app,
+	})
+}
+
+// everybody is the ID in deleted_principals that stands for all of an app that
+// ward deleted. No user and no machine has it.
+const everybody = ""
+
+// removal says what a deletion takes: each is a condition on @app, @id, and @own,
+// the principal's own tenant.
+type removal struct {
+	reason string
+	// own are the credentials to destroy, held the grants to delete, given those to
+	// revoke, and theirs the invocations.
+	own, held, given, theirs string
+	// kind and id are the resource whose results the audit says are gone.
+	kind, id string
+}
 
 type forget struct{ s *Server }
 
@@ -122,12 +176,20 @@ type forget struct{ s *Server }
 // invocations. A claim under way comes first and is then found here, or
 // finds its grant gone.
 func (h forget) Handle(ctx context.Context, in deletePrincipal) (int, error) {
+	return h.remove(ctx, in.app, in.id, in.at, removal{
+		reason: deletedReason, own: "tenant = @own", held: "(tenant = @own OR subject = @id AND starts_with(tenant, @app || '/'))",
+		given: "grantor = @id AND starts_with(tenant, @app || '/')", theirs: theirs,
+		kind: "principal", id: in.id,
+	})
+}
+
+func (h forget) remove(ctx context.Context, app, id string, at time.Time, what removal) (int, error) {
 	const none = 0
 	db := h.s.db
-	if _, err := db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", cask.Args{"key": principalKey(in.app, in.id)}); err != nil {
+	if _, err := db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", cask.Args{"key": principalKey(app, id)}); err != nil {
 		return none, err
 	}
-	args := cask.Args{"app": in.app, "id": in.id, "at": in.at, "own": in.app + "/user/" + in.id}
+	args := cask.Args{"app": app, "id": id, "at": at, "own": app + "/user/" + id}
 	fresh, err := db.Exec(ctx, "INSERT INTO deleted_principals (app_id, id, deleted_at) VALUES (@app, @id, @at) ON CONFLICT DO NOTHING", args)
 	if err != nil {
 		return none, err
@@ -139,32 +201,32 @@ func (h forget) Handle(ctx context.Context, in deletePrincipal) (int, error) {
 	var events []wake.Event
 	add := func(tenant, name, kind, id string, attrs map[string]any) {
 		events = append(events, wake.Event{Stream: tenant, Actor: wake.ServiceActor("ward"), Action: name, Resource: wake.Resource{Type: kind, ID: id},
-			Outcome: wake.Success, Reason: deletedReason, Attrs: attrs})
+			Outcome: wake.Success, Reason: what.reason, Attrs: attrs})
 	}
-	if _, err := db.Exec(ctx, "SELECT id FROM credentials WHERE tenant = @own ORDER BY id FOR UPDATE", args); err != nil {
+	if _, err := db.Exec(ctx, "SELECT id FROM credentials WHERE "+what.own+" ORDER BY id FOR UPDATE", args); err != nil {
 		return none, err
 	}
-	disabled, err := db.List[string](ctx, "UPDATE credentials SET disabled_at = clock_timestamp() WHERE tenant = @own AND disabled_at IS NULL RETURNING id::text", args)
+	disabled, err := db.List[struct{ ID, Tenant string }](ctx, "UPDATE credentials SET disabled_at = clock_timestamp() WHERE "+what.own+" AND disabled_at IS NULL RETURNING id::text, tenant", args)
 	if err != nil {
 		return none, err
 	}
-	for _, id := range disabled {
-		add(in.app+"/user/"+in.id, "credential.disable", "credential", id, nil)
+	for _, c := range disabled {
+		add(c.Tenant, "credential.disable", "credential", c.ID, nil)
 	}
 	destroyed, err := db.List[struct {
-		ID      string
-		Version int64
+		ID, Tenant string
+		Version    int64
 	}](ctx, `UPDATE credential_versions v SET ciphertext = NULL, destroyed_at = clock_timestamp()
-  FROM credentials c WHERE c.id = v.credential AND c.tenant = @own AND v.destroyed_at IS NULL RETURNING c.id::text, v.version`, args)
+  FROM credentials c WHERE c.id = v.credential AND `+what.own+` AND v.destroyed_at IS NULL RETURNING c.id::text, c.tenant, v.version`, args)
 	if err != nil {
 		return none, err
 	}
 	for _, v := range destroyed {
-		add(in.app+"/user/"+in.id, "credential.destroy", "credential", v.ID, map[string]any{"version": v.Version})
+		add(v.Tenant, "credential.destroy", "credential", v.ID, map[string]any{"version": v.Version})
 	}
 
 	type gone struct{ ID, Tenant, Subject string }
-	deleted, err := db.List[gone](ctx, `DELETE FROM grants WHERE tenant = @own OR subject = @id AND starts_with(tenant, @app || '/')
+	deleted, err := db.List[gone](ctx, `DELETE FROM grants WHERE `+what.held+`
   RETURNING id::text, tenant, subject`, args)
 	if err != nil {
 		return none, err
@@ -173,7 +235,7 @@ func (h forget) Handle(ctx context.Context, in deletePrincipal) (int, error) {
 		add(g.Tenant, "grant.delete", "grant", g.ID, map[string]any{"subject": g.Subject})
 	}
 	revoked, err := db.List[gone](ctx, `UPDATE grants SET revoked_at = clock_timestamp(), revoked_by = 'ward'
-  WHERE grantor = @id AND starts_with(tenant, @app || '/') AND revoked_at IS NULL RETURNING id::text, tenant, subject`, args)
+  WHERE `+what.given+` AND revoked_at IS NULL RETURNING id::text, tenant, subject`, args)
 	if err != nil {
 		return none, err
 	}
@@ -183,7 +245,7 @@ func (h forget) Handle(ctx context.Context, in deletePrincipal) (int, error) {
 	// Whoever was told of a request hears that it is gone, unless they heard
 	// that it ran out.
 	asked, err := db.List[string](ctx, `SELECT i.id::text FROM invocations i JOIN approvals a ON a.invocation = i.id
-  WHERE i.state IN ('waiting', 'approved') AND a.lapsed_at IS NULL AND `+theirs+` ORDER BY i.id FOR UPDATE OF i`, args)
+  WHERE i.state IN ('waiting', 'approved') AND a.lapsed_at IS NULL AND `+what.theirs+` ORDER BY i.id FOR UPDATE OF i`, args)
 	if err != nil {
 		return none, err
 	}
@@ -192,7 +254,7 @@ func (h forget) Handle(ctx context.Context, in deletePrincipal) (int, error) {
 			return none, err
 		}
 	}
-	open, err := db.List[struct{ ID, Tenant, Request, Action string }](ctx, `DELETE FROM invocations WHERE state IN ('waiting', 'approved') AND `+theirs+`
+	open, err := db.List[struct{ ID, Tenant, Request, Action string }](ctx, `DELETE FROM invocations WHERE state IN ('waiting', 'approved') AND `+what.theirs+`
   RETURNING id::text, tenant, request_id AS request, action`, args)
 	if err != nil {
 		return none, err
@@ -204,13 +266,13 @@ func (h forget) Handle(ctx context.Context, in deletePrincipal) (int, error) {
 	results, err := db.List[struct {
 		Tenant string
 		Count  int
-	}](ctx, "WITH cleared AS (UPDATE invocations SET result = NULL WHERE result IS NOT NULL AND "+theirs+` RETURNING tenant)
+	}](ctx, "WITH cleared AS (UPDATE invocations SET result = NULL WHERE result IS NOT NULL AND "+what.theirs+` RETURNING tenant)
   SELECT tenant, count(*) AS count FROM cleared GROUP BY tenant ORDER BY tenant`, args)
 	if err != nil {
 		return none, err
 	}
 	for _, r := range results {
-		add(r.Tenant, "result.delete", "principal", in.id, map[string]any{"count": r.Count})
+		add(r.Tenant, "result.delete", what.kind, what.id, map[string]any{"count": r.Count})
 	}
 
 	// Each tenant's chain is locked when the first of its events is written.
@@ -238,12 +300,14 @@ func (s *Server) notDeleted(ctx context.Context, tenant string, ids ...string) e
 	return nil
 }
 
-// deleted reports whether ward deleted a principal of app. Its lock, held
-// until the transaction ends, makes a deletion come either before the change
+// deleted reports whether ward deleted a principal of app, or the app. Its locks, held
+// until the transaction ends, make a deletion come either before the change
 // that asks, or after it and find what it made.
 func (s *Server) deleted(ctx context.Context, app, id string) (bool, error) {
-	if _, err := s.db.Exec(ctx, "SELECT pg_advisory_xact_lock_shared(hashtextextended(@key, 0))", cask.Args{"key": principalKey(app, id)}); err != nil {
-		return false, err
+	for _, of := range []string{everybody, id} {
+		if _, err := s.db.Exec(ctx, "SELECT pg_advisory_xact_lock_shared(hashtextextended(@key, 0))", cask.Args{"key": principalKey(app, of)}); err != nil {
+			return false, err
+		}
 	}
-	return s.db.Get[bool](ctx, "SELECT EXISTS (SELECT 1 FROM deleted_principals WHERE app_id = @app AND id = @id)", cask.Args{"app": app, "id": id})
+	return s.db.Get[bool](ctx, "SELECT EXISTS (SELECT 1 FROM deleted_principals WHERE app_id = @app AND id IN (@ids))", cask.Args{"app": app, "ids": []string{everybody, id}})
 }

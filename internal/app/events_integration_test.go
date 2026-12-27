@@ -392,7 +392,7 @@ func TestDeletePrincipals(t *testing.T) {
 // A webhook that arrives while coffer migrates is refused, for Ward to send
 // again.
 func TestDeletionBeforeTheServer(t *testing.T) {
-	if err := deletions(new(deleter)).Handle(t.Context(), "e1", body(t, event.UserDeleted, "app", "user_1")); err == nil {
+	if err := deletions(new(deleter), nil, slog.Default()).Handle(t.Context(), "e1", body(t, event.UserDeleted, "app", "user_1")); err == nil {
 		t.Fatal("taken before there is a server")
 	}
 }
