@@ -25,7 +25,7 @@ vet: ## Run static analysis
 
 fix: ## Fail if go fix would change a file (the CI gate)
 	@status=0; for dir in . event sdk; do \
-		out=$$(cd "$$dir" && $(GO) fix -diff ./...); \
+		out=$$(cd "$$dir" && $(GO) fix -diff ./...) || status=1; \
 		if [ -n "$$out" ]; then printf '%s\n' "$$out"; status=1; fi; \
 	done; exit $$status
 
