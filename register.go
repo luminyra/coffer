@@ -51,6 +51,17 @@ func validSecret(secret string, expires time.Time) error {
 	return nil
 }
 
+func (in registerCredential) fingerprint(key []byte) ([]byte, error) {
+	owner, by := in.Caller.tenant, in.Caller.ID
+	data, err := json.Marshal([]any{owner, by, in.Key, in.Name, in.Provider, in.Kind, in.Secret, in.ExpiresAt.UTC()})
+	if err != nil {
+		return nil, err
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write(data)
+	return mac.Sum(nil), nil
+}
+
 type register struct{ s *Server }
 
 func (h register) Handle(ctx context.Context, in registerCredential) (coffersdk.Credential, error) {
@@ -58,13 +69,10 @@ func (h register) Handle(ctx context.Context, in registerCredential) (coffersdk.
 	if err := h.s.notDeleted(ctx, owner, by); err != nil {
 		return coffersdk.Credential{}, err
 	}
-	data, err := json.Marshal([]any{owner, by, in.Key, in.Name, in.Provider, in.Kind, in.Secret, in.ExpiresAt.UTC()})
+	fingerprint, err := in.fingerprint(h.s.digestKey)
 	if err != nil {
 		return coffersdk.Credential{}, err
 	}
-	mac := hmac.New(sha256.New, h.s.digestKey)
-	mac.Write(data)
-	fingerprint := mac.Sum(nil)
 	c := domain.Register(uuid.NewV7().String(), domain.Credential{Tenant: owner, Name: in.Name, Provider: in.Provider, Kind: in.Kind,
 		Creator: by, Registration: in.Key, Fingerprint: fingerprint})
 	created, err := h.s.credentials.create(ctx, c)
