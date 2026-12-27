@@ -22,7 +22,7 @@ The module depends on the standard library and dove's event envelope alone.
   "invocationId":"0194…","action":"github.issues.comment","effect":"write",
   "credentialId":"0193…","credentialName":"release-bot","grantorId":"0192…",
   "requestTime":"2026-12-25T13:00:00Z","expireTime":"2026-12-26T13:00:00Z",
-  "url":"https://coffer.example.com/#/approvals/0194…"}}
+  "url":"https://deck.example.com/#/coffer/approvals/0194…"}}
 ```
 
 All five have the same data, `ApprovalData`.

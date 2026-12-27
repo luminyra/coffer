@@ -106,7 +106,7 @@ func TestApprovalEvents(t *testing.T) {
 	asked, approved, denied := all[0].ApprovalData, all[1].ApprovalData, all[3].ApprovalData
 	want := event.ApprovalData{AppID: "app", UserID: "robot", OwnerID: "carol", OrganizationID: "org", InvocationID: i.ID, Action: "github.issues.comment",
 		Effect: event.Write, CredentialID: c.ID, CredentialName: "main", GrantorID: "alice", RequestTime: asked.RequestTime, ExpireTime: asked.ExpireTime,
-		URL: "https://coffer.example/#/approvals/" + i.ID}
+		URL: "https://coffer.example/#/coffer/approvals/" + i.ID}
 	if asked != want || asked.RequestTime.IsZero() || !asked.ExpireTime.After(asked.RequestTime) {
 		t.Errorf("%+v", asked)
 	}

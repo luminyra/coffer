@@ -176,7 +176,7 @@ It takes nobody for deleted whom Ward does not say to be gone, by the [rules all
 
 ## The web console
 
-[`web/`](web) is a static site for managers, built and deployed apart from Coffer, in English and Simplified Chinese:
+[Deck](https://github.com/luminyra/deck) provides the manager pages at `#/coffer` in English and Simplified Chinese.
 
 | Page | What it has |
 |---|---|
@@ -186,7 +186,7 @@ It takes nobody for deleted whom Ward does not say to be gone, by the [rules all
 | Invocations | Everything that was asked for, with parameters and without results. |
 | Audit | Who did what, and with what outcome. |
 
-Managers sign in at Ward with the app that the machines belong to. Set COFFER_CONSOLE_URL to the console's address, so that waiting agents get a link to the approval, and COFFER_CORS_ORIGINS to its origin, unless a proxy serves the console on the API's own. [web/README.md](web/README.md) has the rest.
+Managers sign in at Ward with the app the machines belong to. Set `COFFER_SERVER` and `COFFER_APP` on [Deck](https://github.com/luminyra/deck#coffer) to Coffer's service root and that app's ID. On Coffer, set `COFFER_CONSOLE_URL` to Deck's base URL, such as `https://deck.example.com`. Waiting agents receive links to `#/coffer/approvals/<id>`. Set `COFFER_CORS_ORIGINS` to Deck's origin only if browsers call the API across origins.
 
 With `[identity]`, put a reverse proxy between browsers and the API: it shows them a public certificate, calls Coffer with a certificate of its own from the platform, and keeps `identity.client_certs = "require"`. If `identity.callers` is set, add the proxy to it.
 
@@ -200,7 +200,7 @@ With Go 1.27 and Docker running:
 sh integration.sh
 ```
 
-The script starts a disposable PostgreSQL and removes it on exit. The tests use a fake GitHub, fake people and, in `TestWithWard`, Ward's own handler and schema. They need no credentials and make no outside request. `make web-check` lints, type checks, tests and builds the console, with Node 24 and pnpm.
+The script starts a disposable PostgreSQL and removes it on exit. The tests use a fake GitHub, fake people and, in `TestWithWard`, Ward's own handler and schema. They need no credentials and make no outside request.
 
 <p align="center"><a href="https://images.luminyra.dev/luminyra/github/coffer/demo.webp"><img src="https://images.luminyra.dev/luminyra/github/coffer/demo.webp" alt="A grant allows listing issues in repository 123. Asking for 124 makes no upstream call. The mock for 123 returns issue 2 and pull request 3. Only open issue 2, titled first, reaches the agent." width="760"></a></p>
 
@@ -220,7 +220,7 @@ Use a dedicated empty PostgreSQL database and role. Coffer creates its schema at
 | COFFER_INTERNAL_ADDR | `/livez`, `/readyz`, `/metrics` and Ward's webhook, default 127.0.0.1:8175 |
 | COFFER_MCP_ENABLED | serve MCP at `/mcp`, default false |
 | COFFER_MCP_HOSTS | host names MCP clients use; needed behind a proxy on the same machine |
-| COFFER_CONSOLE_URL | where managers decide; waiting agents get a link under it |
+| COFFER_CONSOLE_URL | Deck's base URL for approval links |
 | COFFER_CORS_ORIGINS | origins the console is served from, when not the API's own: HTTPS, or HTTP on loopback; `/mcp` admits none |
 | COFFER_LIMITS_PER_CALLER | requests of one agent, default `60/1m burst=60` |
 | COFFER_LIMITS_PER_CREDENTIAL | provider requests with one credential, default `300/1m burst=300` |

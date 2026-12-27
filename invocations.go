@@ -96,7 +96,7 @@ func (s *Server) approvalURL(id string) string {
 	if s.consoleURL == "" {
 		return ""
 	}
-	return s.consoleURL + "/#/approvals/" + url.PathEscape(id)
+	return s.consoleURL + "/#/coffer/approvals/" + url.PathEscape(id)
 }
 
 // hidden points out the characters in texts that a reader may not see. It
