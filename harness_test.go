@@ -18,7 +18,7 @@ import (
 
 	"github.com/luminyra/cask"
 	"github.com/luminyra/cask/casktest"
-	"github.com/luminyra/coffer/internal/action"
+	"github.com/luminyra/coffer/internal/adapter/action"
 	coffersdk "github.com/luminyra/coffer/sdk"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/wake"

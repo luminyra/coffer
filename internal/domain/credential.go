@@ -5,11 +5,58 @@
 package domain
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"regexp"
+	"time"
 
 	coffersdk "github.com/luminyra/coffer/sdk"
 	"github.com/luminyra/writ"
 )
+
+var (
+	credentialNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	idPattern             = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
+)
+
+// ValidCredentialName reports whether name is a valid credential name.
+func ValidCredentialName(name string) bool { return credentialNamePattern.MatchString(name) }
+
+// ValidID reports whether s is a positive decimal ID without leading zeros.
+func ValidID(s string) bool { return idPattern.MatchString(s) }
+
+// IDPattern returns the regular expression string for ValidID.
+func IDPattern() string { return idPattern.String() }
+
+// ValidSecret checks a secret without quoting it. A short one could not be
+// told from ordinary text in a provider's answer.
+func ValidSecret(secret string, expires time.Time) error {
+	if len(secret) < 16 || len(secret) > 8192 {
+		return Refuse(coffersdk.ErrInvalid, "secret: must be 16 to 8192 characters")
+	}
+	for _, c := range []byte(secret) {
+		if c < 33 || c > 126 {
+			return Refuse(coffersdk.ErrInvalid, "secret: must be printable ASCII without spaces")
+		}
+	}
+	if !expires.IsZero() && !expires.After(time.Now()) {
+		return Refuse(coffersdk.ErrInvalid, "expires_at: is in the past")
+	}
+	return nil
+}
+
+// RegistrationFingerprint computes the HMAC fingerprint of a credential registration.
+func RegistrationFingerprint(key []byte, tenant, by, reqKey, name, provider, kind, secret string, expires time.Time) ([]byte, error) {
+	data, err := json.Marshal([]any{tenant, by, reqKey, name, provider, kind, secret, expires.UTC()})
+	if err != nil {
+		return nil, err
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write(data)
+	return mac.Sum(nil), nil
+}
 
 // The refusals of the credential rules. They wrap the sdk errors whose
 // HTTP statuses the API answers with.

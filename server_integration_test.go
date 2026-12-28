@@ -533,14 +533,14 @@ func TestTokensAreBoundedAndNotKept(t *testing.T) {
 	if status, _, _ := w.request("GET", "/v1/me", strings.Repeat("x", maxToken), ""); status != 403 || asked.Load() != 1 {
 		t.Error("the longest token:", status, asked.Load())
 	}
-	c, err := w.readers.get(t.Context(), "alice")
-	if err != nil || c.token != "alice" {
+	c, err := w.readers.Get(t.Context(), "alice")
+	if err != nil || c.Token != "alice" {
 		t.Fatal(c, err)
 	}
 	kept := 0
-	for key, c := range w.readers.kept.All() {
+	for key, c := range w.readers.Kept().All() {
 		kept++
-		if key != sha256.Sum256([]byte("alice")) || c.ID != "alice" || c.token != "" {
+		if key != sha256.Sum256([]byte("alice")) || c.ID != "alice" || c.Token != "" {
 			t.Errorf("%x: %+v", key, c)
 		}
 	}
@@ -552,8 +552,8 @@ func TestTokensAreBoundedAndNotKept(t *testing.T) {
 	w.people.hook(func(int) { <-hold })
 	gone, leave := context.WithCancel(t.Context())
 	left, stayed := make(chan error, 1), make(chan error, 1)
-	go func() { _, err := w.readers.get(gone, "bob"); left <- err }()
-	go func() { _, err := w.readers.get(t.Context(), "bob"); stayed <- err }()
+	go func() { _, err := w.readers.Get(gone, "bob"); left <- err }()
+	go func() { _, err := w.readers.Get(t.Context(), "bob"); stayed <- err }()
 	leave()
 	if err := <-left; !errors.Is(err, context.Canceled) {
 		t.Error(err)
