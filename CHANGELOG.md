@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-29
+
+Released as `v0.14.1`.
+
+- Separate domain, application, transport and persistence code while retaining the existing migration history.
+
 ## [0.14.0] - 2026-12-28
 
 Released as `v0.14.0`.
