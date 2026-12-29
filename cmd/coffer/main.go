@@ -1,7 +1,6 @@
 // Command coffer serves the Ward-backed credential API.
 //
 //	coffer [-config coffer.toml]        serve
-//	coffer upgrade-v0.3.0 [-yes] [-config coffer.toml]  rehearse or apply the v0.3.0 upgrade offline
 //	coffer rekey [-config coffer.toml]  seal every secret and result under the first key
 //	coffer verify-audit [-config coffer.toml]  check the audit's hash chains
 //	coffer principal delete APP [ID...] [-yes] [-config coffer.toml]
@@ -37,8 +36,6 @@ func run(ctx context.Context, args []string, stdout io.Writer, lookup func(strin
 	}
 	o := app.Options{Version: srv.Version(), Lookup: lookup}
 	switch command {
-	case "upgrade-v0.3.0":
-		return app.UpgradeV030(ctx, args[1:], o, stdout)
 	case "rekey":
 		count, err := app.Rekey(ctx, args[1:], o)
 		if err != nil {

@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	adapteridentity "github.com/luminyra/coffer/internal/adapter/identity"
-	"github.com/luminyra/coffer/internal/adapter/persistence"
 	"github.com/luminyra/coffer/internal/application"
 	"github.com/luminyra/coffer/internal/domain"
 	porthttp "github.com/luminyra/coffer/internal/port/http"
@@ -17,16 +16,14 @@ import (
 // existing root unit and integration tests exercise the refactored layers.
 
 const (
-	maxWaiting   = domain.MaxWaiting
-	maxBody      = porthttp.MaxBody
-	maxToken     = porthttp.MaxToken
-	readersKept  = adapteridentity.ReadersKept
-	v030Checksum = persistence.V030Checksum
+	maxWaiting  = domain.MaxWaiting
+	maxBody     = porthttp.MaxBody
+	maxToken    = porthttp.MaxToken
+	readersKept = adapteridentity.ReadersKept
 )
 
-func resultData(tenant, id string) string { return persistence.ResultData(tenant, id) }
-func manages(p authz.Principal) bool      { return domain.Manages(adapteridentity.FromAuthz(p)) }
-func invokes(p authz.Principal) bool      { return domain.Invokes(adapteridentity.FromAuthz(p)) }
+func manages(p authz.Principal) bool { return domain.Manages(adapteridentity.FromAuthz(p)) }
+func invokes(p authz.Principal) bool { return domain.Invokes(adapteridentity.FromAuthz(p)) }
 
 type caller struct {
 	authz.Principal

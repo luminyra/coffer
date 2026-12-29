@@ -1,5 +1,5 @@
 // Package persistence implements coffer's PostgreSQL storage via cask,
-// schema migrations, keyring sealing, and offline v0.3.0 upgrade.
+// schema migrations and keyring sealing.
 package persistence
 
 import (

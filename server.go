@@ -44,8 +44,6 @@ type (
 	MCPOptions = portmcp.Options
 	// EventOptions say where the events of package event go.
 	EventOptions = outbound.EventOptions
-	// UpgradeReport counts rows converted or archived by UpgradeV030.
-	UpgradeReport = persistence.UpgradeReport
 )
 
 // The tables of the events for others, which the migration creates: the
@@ -227,14 +225,4 @@ func (s *Server) Holdings(ctx context.Context, app, id string) (Holdings, error)
 // AppDeleted removes what coffer keeps for an app that ward deleted.
 func (s *Server) AppDeleted(ctx context.Context, app string, at time.Time) error {
 	return s.svc.AppDeleted(ctx, app, at)
-}
-
-// UpgradeV030 migrates a stopped v0.3.0 installation.
-func UpgradeV030(ctx context.Context, o Options, apply bool) (UpgradeReport, error) {
-	return persistence.UpgradeV030(ctx, persistence.UpgradeOptions{
-		DB:        o.DB,
-		Keys:      o.Keys,
-		DigestKey: o.DigestKey,
-		Retention: o.Retention,
-	}, apply)
 }

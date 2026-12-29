@@ -296,29 +296,7 @@ For an `unknown` one, look at the provider's records and record what you found w
 
 ## Upgrade from v0.3.0
 
-The offline command accepts exactly the completed v0.3.0 database migration. Normal startup still rejects the old schema. Other starting versions need their own release instructions.
-
-1. Stop incoming traffic, drain in-flight calls and stop **all** old processes. Take a database backup and check that it restores. Keep the old binary, configuration, digest key and all encryption keys for rollback. Protect backups as secrets. The old database can contain readable provider results.
-2. Configure the new binary against a restored copy first. Use the original `digest_key` and include every old key ID and key in `keys`. The first key will seal the converted data. Check the result and parameter retention periods, the database and the selected schema. Allow room for both sets of tables and the transaction log.
-3. If `ward.secret_keys` is configured, `coffer check` contacts Ward to validate the keys. The upgrade command itself runs offline. Run the preview. It locks the tables, performs the conversion, checks constraints and rolls back. Compare the counts against the source and investigate unexpected disabled credentials. To apply, put `-yes` immediately after the command. Repeat the rehearsal and checks on the stopped installation before reopening traffic.
-
-```sh
-coffer check -config coffer.toml
-coffer upgrade-v0.3.0 -config coffer.toml
-coffer upgrade-v0.3.0 -yes -config coffer.toml
-coffer verify-audit -config coffer.toml
-```
-
-The conversion commits in one transaction. A missing decryption key, a registration fingerprint mismatch, an incomplete migration or a repeated run fails. If the connection drops at commit, check the migration ledger and the archives before retrying. To go back before taking new writes, restore the database backup and restart the old binary with its original configuration and keys. A restore would discard later writes.
-
-### What the command preserves
-
-- **Credentials.** v0.3.0 supported only GitHub tokens. Each becomes `github-<credential UUID>` with the same tenant, creator, registration ID, versions and active version. Each version is authenticated under the old binding and sealed again under the current binding. Version one supplies the registration fingerprint. Disabled credentials stay disabled. A current or staged token shorter than 16 characters disables the entire credential. Replace such credentials by registering a new token.
-- **Calls.** Old requests become historical `github.issues.list` reads, action version zero, with the same ID, tenant, actor, credential, version, request ID, upstream reference and review. An interrupted `pending` call becomes `unknown` for review. Reusing an old request ID in the same scope cannot invoke a provider again. Results are sealed and parameters and results age from the old start time. Already expired values are omitted. No call is sent during the upgrade.
-- **Authority.** No old Ward grant or approval becomes live. Managers must check principals and grant access again. The old approvals and decision IDs stay in `coffer_v030_approvals` and `coffer_v030_decisions`. Reconcile missed deletions with Ward before issuing grants.
-- **Audit.** The original unchained history remains in `coffer_v030_audit`. Each tenant's new chain starts with `coffer.upgrade` and the archived event count. `verify-audit` verifies the new chains only. Compare the archives against the backup, retain the verified heads independently, and restrict access to all three read-only archives.
-
-Run `go test -race -tags=integration -count=1 -run '^TestUpgradeV030' .` with `COFFER_TEST_DATABASE_URL` pointing to a disposable PostgreSQL database to exercise the upgrade and rollback checks.
+Coffer no longer converts a v0.3.0 database, and refuses to start on one. Upgrade it to v0.14.1 first, with the `coffer upgrade-v0.3.0` command of that version and [its instructions](https://github.com/luminyra/coffer/blob/v0.14.1/README.md#upgrade-from-v030), then install the current version. Databases of other early versions need their own [release instructions](CHANGELOG.md).
 
 ## Key rotation and backup
 

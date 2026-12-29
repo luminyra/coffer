@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** the command `coffer upgrade-v0.3.0`, the exported function `UpgradeV030` and the type `UpgradeReport`, which converted a v0.3.0 database once. v0.14.1 is the last version with them: upgrade a v0.3.0 installation to v0.14.1 first, by [its instructions](https://github.com/luminyra/coffer/blob/v0.14.1/README.md#upgrade-from-v030), then to this version. The migrations are unchanged, and databases of v0.14.1, converted ones too, need nothing.
+
 ## [0.14.1] - 2026-12-29
 
 Released as `v0.14.1`.
