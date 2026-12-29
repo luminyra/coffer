@@ -6,6 +6,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.0, sdk 0.3.1] - 2026-12-29
+
+Released as `v0.15.0`, `sdk/v0.3.1`.
+
+### Dependencies
+
+- [`coffer`](https://github.com/luminyra/coffer/compare/v0.14.1...v0.15.0) updates its Go module dependencies, including `memo v0.9.4`, `obs/otelcask v0.1.6`, `resil v0.8.1`, `seal v0.11.0`.
+- [`sdk`](https://github.com/luminyra/coffer/compare/sdk/v0.3.0...sdk/v0.3.1) updates its Go module dependencies, including `resil v0.8.1`, `wake v0.4.0`.
+
 ### Removed
 
 - **Breaking:** the command `coffer upgrade-v0.3.0`, the exported function `UpgradeV030` and the type `UpgradeReport`, which converted a v0.3.0 database once. v0.14.1 is the last version with them: upgrade a v0.3.0 installation to v0.14.1 first, by [its instructions](https://github.com/luminyra/coffer/blob/v0.14.1/README.md#upgrade-from-v030), then to this version. The migrations are unchanged, and databases of v0.14.1, converted ones too, need nothing.
