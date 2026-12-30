@@ -36,7 +36,7 @@ require (
 	github.com/luminyra/wake v0.4.0
 	github.com/luminyra/ward/authz v0.3.0
 	github.com/luminyra/ward/event v0.6.0
-	github.com/luminyra/ward/sdk v0.12.0
+	github.com/luminyra/ward/sdk v0.14.1-0.20261230135248-22fe97ec9ad4
 	github.com/luminyra/writ v0.5.0
 	github.com/luminyra/writ/otelwrit v0.3.0
 	github.com/luminyra/writ/writsql v0.7.0
@@ -69,7 +69,7 @@ require (
 	github.com/luminyra/trans/proto v0.3.4 // indirect
 	github.com/luminyra/trans/rest v0.7.1 // indirect
 	github.com/luminyra/trans/rpc v0.8.1 // indirect
-	github.com/luminyra/ward/api v0.10.0 // indirect
+	github.com/luminyra/ward/api v0.11.0 // indirect
 	github.com/minio/highwayhash v1.0.4 // indirect
 	github.com/nats-io/jwt/v2 v2.9.1 // indirect
 	github.com/nats-io/nkeys v0.5.1 // indirect
