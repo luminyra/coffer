@@ -8,7 +8,7 @@ require (
 	github.com/luminyra/cask/postgres v0.1.0
 	github.com/luminyra/codec v0.7.1
 	github.com/luminyra/coffer/event v0.1.0
-	github.com/luminyra/coffer/sdk v0.4.0
+	github.com/luminyra/coffer/sdk/go v0.4.0
 	github.com/luminyra/conc v0.6.0
 	github.com/luminyra/conf v0.7.0
 	github.com/luminyra/disc v0.6.0
@@ -36,7 +36,7 @@ require (
 	github.com/luminyra/wake v0.4.0
 	github.com/luminyra/ward/authz v0.3.0
 	github.com/luminyra/ward/event v0.6.0
-	github.com/luminyra/ward/sdk v0.15.0
+	github.com/luminyra/ward/sdk/go v0.15.0
 	github.com/luminyra/writ v0.5.0
 	github.com/luminyra/writ/otelwrit v0.3.0
 	github.com/luminyra/writ/writsql v0.7.0

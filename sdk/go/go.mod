@@ -1,4 +1,4 @@
-module github.com/luminyra/coffer/sdk
+module github.com/luminyra/coffer/sdk/go
 
 go 1.27
 

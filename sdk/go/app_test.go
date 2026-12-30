@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/luminyra/coffer/event"
-	coffer "github.com/luminyra/coffer/sdk"
+	coffer "github.com/luminyra/coffer/sdk/go"
 	"github.com/luminyra/dove"
 	"github.com/luminyra/resil"
 )

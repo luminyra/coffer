@@ -13,5 +13,5 @@
 // The package is named coffer and its path ends in sdk, so import it by
 // name:
 //
-//	import coffer "github.com/luminyra/coffer/sdk"
+//	import coffer "github.com/luminyra/coffer/sdk/go"
 package coffer

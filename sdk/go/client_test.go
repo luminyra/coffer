@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	coffer "github.com/luminyra/coffer/sdk"
+	coffer "github.com/luminyra/coffer/sdk/go"
 	"github.com/luminyra/wake"
 )
 

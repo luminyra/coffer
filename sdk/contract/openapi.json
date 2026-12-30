@@ -211,7 +211,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "x-go": "github.com/luminyra/coffer/sdk.Approve",
+                "x-go": "github.com/luminyra/coffer/sdk/go.Approve",
                 "type": "object",
                 "required": ["digest"],
                 "properties": {
@@ -238,7 +238,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "x-go": "github.com/luminyra/coffer/sdk.Deny",
+                "x-go": "github.com/luminyra/coffer/sdk/go.Deny",
                 "type": "object",
                 "properties": {
                   "reason": {"type": "string", "default": ""}
@@ -328,7 +328,7 @@
     "schemas": {
       "Finding": {"type": "string", "enum": ["observed", "absent"]},
       "Credential": {
-        "x-go": "github.com/luminyra/coffer/sdk.Credential",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Credential",
         "type": "object",
         "required": ["id", "name", "provider", "kind", "active", "version"],
         "properties": {
@@ -347,7 +347,7 @@
         }
       },
       "CredentialVersion": {
-        "x-go": "github.com/luminyra/coffer/sdk.CredentialVersion",
+        "x-go": "github.com/luminyra/coffer/sdk/go.CredentialVersion",
         "type": "object",
         "required": ["version", "created_at"],
         "properties": {
@@ -358,7 +358,7 @@
         }
       },
       "Registration": {
-        "x-go": "github.com/luminyra/coffer/sdk.Registration",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Registration",
         "type": "object",
         "required": ["name", "provider", "kind", "secret"],
         "properties": {
@@ -370,7 +370,7 @@
         }
       },
       "Rotation": {
-        "x-go": "github.com/luminyra/coffer/sdk.Rotation",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Rotation",
         "type": "object",
         "required": ["expected_version", "secret"],
         "properties": {
@@ -380,7 +380,7 @@
         }
       },
       "Activation": {
-        "x-go": "github.com/luminyra/coffer/sdk.Activation",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Activation",
         "type": "object",
         "required": ["expected_version", "candidate"],
         "properties": {
@@ -389,14 +389,14 @@
         }
       },
       "CredentialTest": {
-        "x-go": "github.com/luminyra/coffer/sdk.CredentialTest",
+        "x-go": "github.com/luminyra/coffer/sdk/go.CredentialTest",
         "type": "object",
         "properties": {
           "version": {"type": "integer"}
         }
       },
       "TestResult": {
-        "x-go": "github.com/luminyra/coffer/sdk.TestResult",
+        "x-go": "github.com/luminyra/coffer/sdk/go.TestResult",
         "type": "object",
         "required": ["ok"],
         "properties": {
@@ -405,7 +405,7 @@
         }
       },
       "Action": {
-        "x-go": "github.com/luminyra/coffer/sdk.Action",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Action",
         "type": "object",
         "required": ["name", "title", "description", "provider", "version", "effect", "params", "scope"],
         "properties": {
@@ -421,7 +421,7 @@
         }
       },
       "ActionGrant": {
-        "x-go": "github.com/luminyra/coffer/sdk.ActionGrant",
+        "x-go": "github.com/luminyra/coffer/sdk/go.ActionGrant",
         "type": "object",
         "required": ["credential", "constraints", "approval", "expires_at"],
         "properties": {
@@ -435,7 +435,7 @@
         }
       },
       "Provider": {
-        "x-go": "github.com/luminyra/coffer/sdk.Provider",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Provider",
         "type": "object",
         "required": ["name", "title", "origin", "kinds", "actions"],
         "properties": {
@@ -447,7 +447,7 @@
         }
       },
       "ScopeValue": {
-        "x-go": "github.com/luminyra/coffer/sdk.ScopeValue",
+        "x-go": "github.com/luminyra/coffer/sdk/go.ScopeValue",
         "type": "object",
         "required": ["value"],
         "properties": {
@@ -456,7 +456,7 @@
         }
       },
       "GrantRequest": {
-        "x-go": "github.com/luminyra/coffer/sdk.GrantRequest",
+        "x-go": "github.com/luminyra/coffer/sdk/go.GrantRequest",
         "type": "object",
         "required": ["subject", "credential_id", "action", "constraints", "expires_at"],
         "properties": {
@@ -469,7 +469,7 @@
         }
       },
       "Grant": {
-        "x-go": "github.com/luminyra/coffer/sdk.Grant",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Grant",
         "type": "object",
         "required": [
           "id",
@@ -509,7 +509,7 @@
         }
       },
       "Invocation": {
-        "x-go": "github.com/luminyra/coffer/sdk.Invocation",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Invocation",
         "type": "object",
         "required": ["id", "request_id", "action", "action_version", "effect", "credential", "state", "created_at"],
         "properties": {
@@ -539,7 +539,7 @@
         }
       },
       "Hidden": {
-        "x-go": "github.com/luminyra/coffer/sdk.Hidden",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Hidden",
         "type": "object",
         "required": ["count", "marks"],
         "properties": {
@@ -548,7 +548,7 @@
         }
       },
       "Mark": {
-        "x-go": "github.com/luminyra/coffer/sdk.Mark",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Mark",
         "type": "object",
         "required": ["at", "code"],
         "properties": {
@@ -557,7 +557,7 @@
         }
       },
       "Approval": {
-        "x-go": "github.com/luminyra/coffer/sdk.Approval",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Approval",
         "type": "object",
         "required": ["digest", "expires_at"],
         "properties": {
@@ -570,7 +570,7 @@
         }
       },
       "Review": {
-        "x-go": "github.com/luminyra/coffer/sdk.Review",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Review",
         "type": "object",
         "required": ["finding", "evidence_ref"],
         "properties": {
@@ -679,7 +679,7 @@
         }
       },
       "Page": {
-        "x-go": "github.com/luminyra/coffer/sdk.Page",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Page",
         "type": "object",
         "required": ["items"],
         "properties": {
@@ -710,7 +710,7 @@
         }
       },
       "Resolution": {
-        "x-go": "github.com/luminyra/coffer/sdk.Review",
+        "x-go": "github.com/luminyra/coffer/sdk/go.Review",
         "type": "object",
         "required": ["finding", "evidence_ref"],
         "properties": {

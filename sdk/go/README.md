@@ -1,12 +1,12 @@
 # Coffer Go SDK
 
-Install the Go 1.27+ module with `go get github.com/luminyra/coffer/sdk@latest`.
+Install the Go 1.27+ module with `go get github.com/luminyra/coffer/sdk/go@latest`.
 Reuse a client and pass the caller's current Ward access token on each call.
 
 ```go
 import (
     "context"
-    coffer "github.com/luminyra/coffer/sdk"
+    coffer "github.com/luminyra/coffer/sdk/go"
 )
 
 func actions(ctx context.Context, token string) ([]coffer.Action, error) {
@@ -30,7 +30,7 @@ rotation and keep tokens and request bodies out of logs.
 | Review and reconcile | `Approvals`, `Approve`, `Deny`, `Invocations`, `Resolve`, `Audit` |
 
 `Me` and `InvocationFilter{Unreviewed: true}` need
-`sdk/v0.4.0` or later. Set that filter to list invocations without a review.
+`sdk/go/v0.4.0` or later. Set that filter to list invocations without a review.
 
 Keep the request ID stable across retries of the same `Invoke`, `Register`
 or `Grant`. For `StateWaiting`, repeat the original invocation with the same

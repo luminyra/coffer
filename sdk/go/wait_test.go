@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luminyra/coffer/sdk"
+	"github.com/luminyra/coffer/sdk/go"
 )
 
 func TestWaitInvocation(t *testing.T) {

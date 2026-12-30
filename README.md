@@ -45,7 +45,7 @@ An agent uses one of three ways, all with its Ward access token, which is normal
 
 - **MCP** at `/mcp`, off by default. It lists only the actions the agent has a grant for, as tools named like `github_issues_list`.
 - **HTTP**: `GET /v1/actions`, `POST /v1/invocations`, `GET /v1/invocations/{id}`.
-- **Go**: the client module [`github.com/luminyra/coffer/sdk`](sdk/go), whose package is named `coffer`.
+- **Go**: the client module [`github.com/luminyra/coffer/sdk/go`](sdk/go), whose package is named `coffer`.
 
 ```sh
 curl https://coffer.example/v1/invocations \
