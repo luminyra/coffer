@@ -6,6 +6,10 @@ Coffer lets an AI agent act on an outside service, such as GitHub, with a creden
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/coffer/cover.webp" alt="A paper ticket hangs from a locked indigo chest." width="640"></p>
 
+**Client SDKs** · [TypeScript](clients/typescript) · [Swift](clients/apple) · [Kotlin](clients/android)
+
+Use these clients for credentials, grants and approvals. Keep application secrets on the backend with the [Go SDK](sdk).
+
 [Ward](https://github.com/luminyra/ward) says who is calling. Coffer decides what they may do.
 
 ```mermaid

@@ -35,6 +35,14 @@ func serve(t *testing.T, status int, body string) (*coffer.Client, *string) {
 	return c, &got
 }
 
+func TestMe(t *testing.T) {
+	c, got := serve(t, 200, `{"id":"u","name":"Ada","organization_id":"o","manager":true}`)
+	me, err := c.Me(t.Context(), "t")
+	if err != nil || *got != "GET /v1/me Bearer t" || me != (coffer.WhoAmI{ID: "u", Name: "Ada", Organization: "o", Manager: true}) {
+		t.Error(*got, me, err)
+	}
+}
+
 func TestRequests(t *testing.T) {
 	c, got := serve(t, 200, "{}")
 	list, listed := serve(t, 200, "[]")
@@ -61,6 +69,14 @@ func TestRequests(t *testing.T) {
 			_, err := c.Grants(ctx, "t", coffer.GrantFilter{Subject: "a&b"}, coffer.Paging{Cursor: "c", Limit: 5})
 			return err
 		}, "GET /v1/grants?cursor=c&limit=5&subject=a%26b Bearer t"},
+		{func() error {
+			_, err := c.Invocations(ctx, "t", coffer.InvocationFilter{Unreviewed: true, State: "unknown"}, coffer.Paging{Limit: 5})
+			return err
+		}, "GET /v1/invocations?limit=5&reviewed=false&state=unknown Bearer t"},
+		{func() error {
+			_, err := c.Invocations(ctx, "t", coffer.InvocationFilter{}, coffer.Paging{})
+			return err
+		}, "GET /v1/invocations Bearer t"},
 		{func() error {
 			_, err := c.Audit(ctx, "t", wake.Query{Stream: "ignored", Action: "x", Since: time.Unix(0, 0).UTC(), Limit: 2})
 			return err
