@@ -1,0 +1,732 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Luminyra Coffer for signed-in users",
+    "version": "1",
+    "description": "Human users only. No machine invocation or stored service credentials."
+  },
+  "x-handlers": ["internal/port/http"],
+  "paths": {
+    "/v1/me": {
+      "get": {
+        "operationId": "me",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WhoAmI"}}}}
+        }
+      }
+    },
+    "/v1/providers": {
+      "get": {
+        "operationId": "providers",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Provider"}}}}
+          }
+        }
+      }
+    },
+    "/v1/credentials": {
+      "get": {
+        "operationId": "credentials",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {"$ref": "#/components/schemas/Paging"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/Page", "x-of": {"$ref": "#/components/schemas/Credential"}}}
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "register",
+        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Registration"}}}},
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Credential"}}}
+          }
+        }
+      }
+    },
+    "/v1/credentials/{id}": {
+      "get": {
+        "operationId": "credential",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Credential"}}}
+          }
+        }
+      }
+    },
+    "/v1/credentials/{id}/versions": {
+      "post": {
+        "operationId": "rotate",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Rotation"}}}},
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Credential"}}}
+          }
+        }
+      }
+    },
+    "/v1/credentials/{id}/activate": {
+      "post": {
+        "operationId": "activate",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Activation"}}}},
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Credential"}}}
+          }
+        }
+      }
+    },
+    "/v1/credentials/{id}/disable": {
+      "post": {
+        "operationId": "disable",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Credential"}}}
+          }
+        }
+      }
+    },
+    "/v1/credentials/{id}/test": {
+      "post": {
+        "operationId": "test",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CredentialTest"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TestResult"}}}
+          }
+        }
+      }
+    },
+    "/v1/credentials/{id}/versions/{version}/destroy": {
+      "post": {
+        "operationId": "destroy",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "version", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Credential"}}}
+          }
+        }
+      }
+    },
+    "/v1/grants": {
+      "get": {
+        "operationId": "grants",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {"$ref": "#/components/schemas/GrantQuery"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/Page", "x-of": {"$ref": "#/components/schemas/Grant"}}}
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "grant",
+        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GrantRequest"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Grant"}}}}
+        }
+      }
+    },
+    "/v1/grants/{id}/revoke": {
+      "post": {
+        "operationId": "revoke",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Grant"}}}}
+        }
+      }
+    },
+    "/v1/approvals": {
+      "get": {
+        "operationId": "approvals",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {"$ref": "#/components/schemas/Paging"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/Page", "x-of": {"$ref": "#/components/schemas/Invocation"}}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/approvals/{id}/approve": {
+      "post": {
+        "operationId": "approve",
+        "description": "Pass the digest of the exact invocation that was shown to the reviewer.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "x-go": "github.com/luminyra/coffer/sdk.Approve",
+                "type": "object",
+                "required": ["digest"],
+                "properties": {
+                  "digest": {"type": "string", "minLength": 1}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Invocation"}}}
+          }
+        }
+      }
+    },
+    "/v1/approvals/{id}/deny": {
+      "post": {
+        "operationId": "deny",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "x-go": "github.com/luminyra/coffer/sdk.Deny",
+                "type": "object",
+                "properties": {
+                  "reason": {"type": "string", "default": ""}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Invocation"}}}
+          }
+        }
+      }
+    },
+    "/v1/invocations": {
+      "get": {
+        "operationId": "invocations",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {"$ref": "#/components/schemas/InvocationQuery"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/Page", "x-of": {"$ref": "#/components/schemas/Invocation"}}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/invocations/{id}": {
+      "get": {
+        "operationId": "invocation",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Invocation"}}}
+          }
+        }
+      }
+    },
+    "/v1/invocations/{id}/resolve": {
+      "post": {
+        "operationId": "resolve",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "x-name": "review",
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Resolution"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Invocation"}}}
+          }
+        }
+      }
+    },
+    "/v1/audit": {
+      "get": {
+        "operationId": "audit",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {"$ref": "#/components/schemas/AuditQuery"}
+          }
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Audit"}}}}
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Finding": {"type": "string", "enum": ["observed", "absent"]},
+      "Credential": {
+        "x-go": "github.com/luminyra/coffer/sdk.Credential",
+        "type": "object",
+        "required": ["id", "name", "provider", "kind", "active", "version"],
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "provider": {"type": "string"},
+          "kind": {"type": "string"},
+          "active": {"type": "boolean"},
+          "version": {"type": "integer"},
+          "candidate": {"type": "integer"},
+          "expires_at": {"type": "string"},
+          "created_by": {"type": "string"},
+          "created_at": {"type": "string"},
+          "last_used_at": {"type": "string"},
+          "versions": {"type": "array", "items": {"$ref": "#/components/schemas/CredentialVersion"}}
+        }
+      },
+      "CredentialVersion": {
+        "x-go": "github.com/luminyra/coffer/sdk.CredentialVersion",
+        "type": "object",
+        "required": ["version", "created_at"],
+        "properties": {
+          "version": {"type": "integer"},
+          "created_at": {"type": "string"},
+          "expires_at": {"type": "string"},
+          "destroyed_at": {"type": "string"}
+        }
+      },
+      "Registration": {
+        "x-go": "github.com/luminyra/coffer/sdk.Registration",
+        "type": "object",
+        "required": ["name", "provider", "kind", "secret"],
+        "properties": {
+          "name": {"type": "string"},
+          "provider": {"type": "string"},
+          "kind": {"type": "string"},
+          "secret": {"type": "string"},
+          "expires_at": {"type": "string"}
+        }
+      },
+      "Rotation": {
+        "x-go": "github.com/luminyra/coffer/sdk.Rotation",
+        "type": "object",
+        "required": ["expected_version", "secret"],
+        "properties": {
+          "expected_version": {"type": "integer"},
+          "secret": {"type": "string"},
+          "expires_at": {"type": "string"}
+        }
+      },
+      "Activation": {
+        "x-go": "github.com/luminyra/coffer/sdk.Activation",
+        "type": "object",
+        "required": ["expected_version", "candidate"],
+        "properties": {
+          "expected_version": {"type": "integer"},
+          "candidate": {"type": "integer"}
+        }
+      },
+      "CredentialTest": {
+        "x-go": "github.com/luminyra/coffer/sdk.CredentialTest",
+        "type": "object",
+        "properties": {
+          "version": {"type": "integer"}
+        }
+      },
+      "TestResult": {
+        "x-go": "github.com/luminyra/coffer/sdk.TestResult",
+        "type": "object",
+        "required": ["ok"],
+        "properties": {
+          "ok": {"type": "boolean"},
+          "reason": {"type": "string"}
+        }
+      },
+      "Action": {
+        "x-go": "github.com/luminyra/coffer/sdk.Action",
+        "type": "object",
+        "required": ["name", "title", "description", "provider", "version", "effect", "params", "scope"],
+        "properties": {
+          "name": {"type": "string"},
+          "title": {"type": "string"},
+          "description": {"type": "string"},
+          "provider": {"type": "string"},
+          "version": {"type": "integer"},
+          "effect": {"type": "string"},
+          "params": {},
+          "scope": {"type": "array", "items": {"type": "string"}},
+          "grants": {"type": "array", "items": {"$ref": "#/components/schemas/ActionGrant"}}
+        }
+      },
+      "ActionGrant": {
+        "x-go": "github.com/luminyra/coffer/sdk.ActionGrant",
+        "type": "object",
+        "required": ["credential", "constraints", "approval", "expires_at"],
+        "properties": {
+          "credential": {"type": "string"},
+          "constraints": {
+            "type": "object",
+            "additionalProperties": {"type": "array", "items": {"$ref": "#/components/schemas/ScopeValue"}}
+          },
+          "approval": {"type": "boolean"},
+          "expires_at": {"type": "string"}
+        }
+      },
+      "Provider": {
+        "x-go": "github.com/luminyra/coffer/sdk.Provider",
+        "type": "object",
+        "required": ["name", "title", "origin", "kinds", "actions"],
+        "properties": {
+          "name": {"type": "string"},
+          "title": {"type": "string"},
+          "origin": {"type": "string"},
+          "kinds": {"type": "array", "items": {"type": "string"}},
+          "actions": {"type": "array", "items": {"$ref": "#/components/schemas/Action"}}
+        }
+      },
+      "ScopeValue": {
+        "x-go": "github.com/luminyra/coffer/sdk.ScopeValue",
+        "type": "object",
+        "required": ["value"],
+        "properties": {
+          "value": {"type": "string"},
+          "label": {"type": "string"}
+        }
+      },
+      "GrantRequest": {
+        "x-go": "github.com/luminyra/coffer/sdk.GrantRequest",
+        "type": "object",
+        "required": ["subject", "credential_id", "action", "constraints", "expires_at"],
+        "properties": {
+          "subject": {"type": "string"},
+          "credential_id": {"type": "string"},
+          "action": {"type": "string"},
+          "constraints": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+          "approval": {"type": "boolean"},
+          "expires_at": {"type": "string"}
+        }
+      },
+      "Grant": {
+        "x-go": "github.com/luminyra/coffer/sdk.Grant",
+        "type": "object",
+        "required": [
+          "id",
+          "subject",
+          "grantor",
+          "credential_id",
+          "credential",
+          "action",
+          "action_version",
+          "constraints",
+          "approval",
+          "created_at",
+          "expires_at",
+          "live"
+        ],
+        "properties": {
+          "id": {"type": "string"},
+          "subject": {"type": "string"},
+          "subject_name": {"type": "string"},
+          "grantor": {"type": "string"},
+          "credential_id": {"type": "string"},
+          "credential": {"type": "string"},
+          "action": {"type": "string"},
+          "action_version": {"type": "integer"},
+          "constraints": {
+            "type": "object",
+            "additionalProperties": {"type": "array", "items": {"$ref": "#/components/schemas/ScopeValue"}}
+          },
+          "approval": {"type": "boolean"},
+          "created_at": {"type": "string"},
+          "expires_at": {"type": "string"},
+          "revoked_at": {"type": "string"},
+          "revoked_by": {"type": "string"},
+          "warning": {"type": "string"},
+          "hidden": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/Hidden"}},
+          "live": {"type": "boolean"}
+        }
+      },
+      "Invocation": {
+        "x-go": "github.com/luminyra/coffer/sdk.Invocation",
+        "type": "object",
+        "required": ["id", "request_id", "action", "action_version", "effect", "credential", "state", "created_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "request_id": {"type": "string"},
+          "action": {"type": "string"},
+          "action_version": {"type": "integer"},
+          "effect": {"type": "string"},
+          "credential": {"type": "string"},
+          "state": {"type": "string"},
+          "reason": {"type": "string"},
+          "result": {},
+          "result_expired": {"type": "boolean"},
+          "created_at": {"type": "string"},
+          "started_at": {"type": "string"},
+          "finished_at": {"type": "string"},
+          "approval": {"$ref": "#/components/schemas/Approval"},
+          "actor": {"type": "string"},
+          "actor_name": {"type": "string"},
+          "grantor": {"type": "string"},
+          "grant_id": {"type": "string"},
+          "params": {},
+          "hidden": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/Hidden"}},
+          "status": {"type": "integer"},
+          "upstream_id": {"type": "string"},
+          "review": {"$ref": "#/components/schemas/Review"}
+        }
+      },
+      "Hidden": {
+        "x-go": "github.com/luminyra/coffer/sdk.Hidden",
+        "type": "object",
+        "required": ["count", "marks"],
+        "properties": {
+          "count": {"type": "integer"},
+          "marks": {"type": "array", "items": {"$ref": "#/components/schemas/Mark"}}
+        }
+      },
+      "Mark": {
+        "x-go": "github.com/luminyra/coffer/sdk.Mark",
+        "type": "object",
+        "required": ["at", "code"],
+        "properties": {
+          "at": {"type": "integer"},
+          "code": {"type": "string"}
+        }
+      },
+      "Approval": {
+        "x-go": "github.com/luminyra/coffer/sdk.Approval",
+        "type": "object",
+        "required": ["digest", "expires_at"],
+        "properties": {
+          "digest": {"type": "string"},
+          "scope": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/ScopeValue"}},
+          "expires_at": {"type": "string"},
+          "decided_by": {"type": "string"},
+          "decided_at": {"type": "string"},
+          "url": {"type": "string"}
+        }
+      },
+      "Review": {
+        "x-go": "github.com/luminyra/coffer/sdk.Review",
+        "type": "object",
+        "required": ["finding", "evidence_ref"],
+        "properties": {
+          "finding": {"$ref": "#/components/schemas/Finding"},
+          "evidence_ref": {"type": "string"},
+          "reviewer": {"type": "string"},
+          "reviewed_at": {"type": "string"}
+        }
+      },
+      "Event": {
+        "x-go": "github.com/luminyra/wake.Event",
+        "type": "object",
+        "required": ["id", "stream", "occurred_at", "recorded_at", "actor", "action", "resource", "outcome"],
+        "properties": {
+          "id": {"type": "string"},
+          "stream": {"type": "string"},
+          "seq": {"type": "integer"},
+          "occurred_at": {"type": "string"},
+          "recorded_at": {"type": "string"},
+          "actor": {"$ref": "#/components/schemas/Actor"},
+          "action": {"type": "string"},
+          "resource": {"$ref": "#/components/schemas/Resource"},
+          "outcome": {"type": "string"},
+          "reason": {"type": "string"},
+          "request_id": {"type": "string"},
+          "trace_id": {"type": "string"},
+          "client": {"$ref": "#/components/schemas/AuditClient"},
+          "attrs": {"type": "object", "additionalProperties": true},
+          "prev_hash": {"type": "string"},
+          "hash": {"type": "string"}
+        }
+      },
+      "Principal": {
+        "x-go": "github.com/luminyra/wake.Principal",
+        "type": "object",
+        "required": ["kind", "id"],
+        "properties": {
+          "kind": {"type": "string"},
+          "id": {"type": "string"}
+        }
+      },
+      "Actor": {
+        "x-go": "github.com/luminyra/wake.Actor",
+        "type": "object",
+        "required": ["kind", "id"],
+        "properties": {
+          "kind": {"type": "string"},
+          "id": {"type": "string"},
+          "on_behalf_of": {"$ref": "#/components/schemas/Principal"}
+        }
+      },
+      "AuditClient": {
+        "x-go": "github.com/luminyra/wake.Client",
+        "type": "object",
+        "properties": {
+          "ip": {"type": "string"},
+          "user_agent": {"type": "string"}
+        }
+      },
+      "Ref": {
+        "x-go": "github.com/luminyra/wake.Ref",
+        "type": "object",
+        "required": ["type", "id"],
+        "properties": {
+          "type": {"type": "string"},
+          "id": {"type": "string"}
+        }
+      },
+      "Resource": {
+        "x-go": "github.com/luminyra/wake.Resource",
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {"type": "string"},
+          "id": {"type": "string"},
+          "parent": {"$ref": "#/components/schemas/Ref"}
+        }
+      },
+      "WhoAmI": {
+        "x-go": "github.com/luminyra/coffer/internal/domain.WhoAmI",
+        "type": "object",
+        "required": ["id", "manager"],
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "organization_id": {"type": "string"},
+          "manager": {"type": "boolean"}
+        }
+      },
+      "AuditQuery": {
+        "x-go": "github.com/luminyra/wake.ParseQuery",
+        "type": "object",
+        "properties": {
+          "cursor": {"type": "string"},
+          "limit": {"type": "integer"},
+          "actor_kind": {"type": "string"},
+          "actor": {"type": "string"},
+          "on_behalf_of": {"type": "string"},
+          "resource_type": {"type": "string"},
+          "resource_id": {"type": "string"},
+          "action": {"type": "string"},
+          "outcome": {"type": "string"},
+          "request_id": {"type": "string"},
+          "since": {"type": "string"},
+          "until": {"type": "string"}
+        }
+      },
+      "Page": {
+        "x-go": "github.com/luminyra/coffer/sdk.Page",
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"x-parameter": true}},
+          "next": {"type": "string"}
+        }
+      },
+      "Paging": {"type": "object", "properties": {"cursor": {"type": "string"}, "limit": {"type": "integer"}}},
+      "GrantQuery": {
+        "type": "object",
+        "properties": {
+          "cursor": {"type": "string"},
+          "limit": {"type": "integer"},
+          "subject": {"type": "string"},
+          "credential_id": {"type": "string"}
+        }
+      },
+      "InvocationQuery": {
+        "type": "object",
+        "properties": {
+          "cursor": {"type": "string"},
+          "limit": {"type": "integer"},
+          "actor": {"type": "string"},
+          "action": {"type": "string"},
+          "state": {"type": "string"},
+          "credential_id": {"type": "string"},
+          "reviewed": {"const": false, "type": "boolean"}
+        }
+      },
+      "Resolution": {
+        "x-go": "github.com/luminyra/coffer/sdk.Review",
+        "type": "object",
+        "required": ["finding", "evidence_ref"],
+        "properties": {
+          "finding": {"$ref": "#/components/schemas/Finding"},
+          "evidence_ref": {"type": "string"}
+        }
+      },
+      "Audit": {
+        "x-go": "github.com/luminyra/wake.Page",
+        "type": "object",
+        "required": ["events"],
+        "properties": {
+          "events": {"type": "array", "items": {"$ref": "#/components/schemas/Event"}},
+          "next": {"type": "string"}
+        }
+      }
+    }
+  }
+}

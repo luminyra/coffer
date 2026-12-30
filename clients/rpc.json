@@ -1,0 +1,5 @@
+{
+  "client": "Coffer",
+  "targets": ["typescript", "swift", "kotlin"],
+  "names": {"kotlin": {"GrantQuery": "CofferGrantsQuery", "InvocationQuery": "CofferInvocationsQuery"}}
+}

@@ -22,7 +22,7 @@ private let base = URL(string: "https://gateway.test/api/")!
     #expect(throws: Coffer.ClientError.self) {
         _ = try CofferClient(baseURL: URL(string: "http://example.test/")!, accessToken: { nil })
     }
-    for token in ["", "sk_x", "till_sk_x", "ward_sk_x", "parley_sk_x", "Bearer bad", "x\r\ny"] {
+    for token in ["", "sk_x", "till_sk_x", "ward_sk_x", "parley_sk_x", "berth_enroll_x", "my-app_enroll_x", "Bearer bad", "x\r\ny"] {
         let client = try CofferClient(baseURL: base, accessToken: { token }, transport: { _ in
             Issue.record("Unexpected network call")
             throw CancellationError()
@@ -91,4 +91,10 @@ private func invocationFixture(_ state: String) -> Data {
     let task = Task { try await client.waitForInvocation(id: "i") }
     task.cancel()
     await #expect(throws: CancellationError.self) { _ = try await task.value }
+}
+
+@Test func newerFindingKeepsItsValue() throws {
+    let review = try JSONDecoder().decode(Coffer.Review.self, from: Data(#"{"finding":"partial","evidence_ref":"e"}"#.utf8))
+    #expect(review.finding == .unknown("partial"))
+    #expect(try JSONDecoder().decode(Coffer.Finding.self, from: Data(#""absent""#.utf8)) == .absent)
 }

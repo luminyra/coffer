@@ -10,9 +10,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - An app that Ward deleted without Coffer hearing of it is removed too, once Ward left it out of its answers for a day of hourly checks. Nothing is removed while Ward does not answer, or when most apps are missing.
 
+### Changed
+
+- clients: A request takes at most 30 seconds, in Swift 30 seconds without data, plus the wait of a long poll. TypeScript waited without a limit; set `timeoutMs` for another one.
+- clients: The clients are generated from `clients/openapi.json`, which a Go test compares with the handlers. Names and signatures stay.
+
 ### Fixed
 
 - Removing a deleted app may take 5 minutes when the event comes over NATS, and no longer fails after 30 seconds.
+- clients: A response with an enum value newer than the client no longer fails in Swift or loses the value in Kotlin. Swift has `.unknown(String)`, so a `switch` needs a `default`. Kotlin enums are value classes with the same constants, whose `name` is what the server sent: `entries` and `valueOf` are gone, and a `when` needs an `else`.
+- clients: Kotlin refuses an enrollment key with a service prefix, such as `berth_enroll_`, as TypeScript and Swift do.
 
 ## [0.15.0, sdk 0.3.1] - 2026-12-29
 

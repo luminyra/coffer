@@ -49,13 +49,25 @@ suspend fun example(endpoint: String, token: suspend () -> String?): CofferPage<
 
 Reuse the same idempotency key for retries of `register` or `grant`. Review the invocation and pass its exact digest to `approve`. `destroy` takes an explicit positive credential version. Keep provider secrets out of logs and long-lived storage.
 
-Coroutine cancellation cancels the underlying HTTP call. Catch `HttpError` for service failures and inspect `status`, `code` and `retryAfter`. Other network failures can throw `IOException`. Avoid logging tokens, response details or request bodies. The SDK disables redirects and automatic connection retries.
+Coroutine cancellation cancels the underlying HTTP call. Catch `HttpError` for service failures and inspect `status`, `code` and `retryAfter`. Other network failures can throw `IOException`. Avoid logging tokens, response details or request bodies. The SDK disables redirects and automatic connection retries. A request takes at most 30 seconds, plus the wait of a long poll. An `OkHttpClient` with a call timeout of its own keeps it.
 
 ## Reviewing an invocation
 
 Show the full `client.invocation(id)` snapshot to the approver, including parameters and scope. On an explicit decision call `client.approveReviewed(snapshot)` or `client.rejectReviewed(snapshot, reason)`. Approval sends the original digest. Reload and ask again on a stale decision. Rejection can also withdraw an unused approval.
 
 `client.awaitApproval(id)` waits for the invocation to leave `waiting`. Approval alone does not execute anything. The original caller must repeat the original request. `client.awaitInvocation(id)` waits through `approved` and `pending`, and returns `denied`, `success`, `failed` or `unknown`. Investigate an unknown result before any retry. Both helpers use GET only, poll every two seconds and time out after two minutes by default. Set `pollMillis` and `timeoutMillis` to change this. Cancelling the coroutine stops polling without changing any decision. There is no user cancellation endpoint.
+
+## Contract
+
+The [CofferClient](src/main/kotlin/dev/luminyra/coffer/CofferClient.kt) and models are generated from the [contract](../openapi.json), which a Go test compares with the handlers. After editing it, regenerate from the repository root. One [generator](../typescript/tool/generate.mjs) writes all three clients.
+
+```sh
+cd clients/typescript
+npm ci
+npm run generate
+```
+
+Gradle uses the checked-in sources directly and does not require Node.js.
 
 ## Tests
 

@@ -38,7 +38,7 @@ test('Coffer scopes reviews to the displayed digest and preserves false filters'
 test('rejects service keys and reports HTTP errors', async () => {
   const options = { baseUrl: 'https://gateway.test',
     fetch: async () => Response.json({ code: 'DENIED' }, { status: 403 }) }
-  for (const accessToken of ['sk_example', 'ward_sk_example', 'till_sk_example', 'parley_sk_example']) {
+  for (const accessToken of ['sk_example', 'ward_sk_example', 'till_sk_example', 'parley_sk_example', 'berth_enroll_example', 'my-app_enroll_example']) {
     await assert.rejects(new CofferClient({ ...options, accessToken }).approvals(), TypeError)
   }
   await assert.rejects(new CofferClient({ ...options, accessToken: 'user' }).approvals(),
