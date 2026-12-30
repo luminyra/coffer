@@ -705,6 +705,13 @@ func (s *Store) HasSeenApp(ctx context.Context, app string) (bool, error) {
   OR EXISTS (SELECT 1 FROM deleted_principals WHERE app_id = @app)`, cask.Args{"app": app})
 }
 
+// ListActiveApps goes by the credentials, which are never deleted: grants and
+// invocations are of one.
+func (s *Store) ListActiveApps(ctx context.Context) ([]string, error) {
+	return s.db.List[string](ctx, `SELECT split_part(tenant, '/', 1) AS app FROM credentials
+  EXCEPT SELECT app_id FROM deleted_principals WHERE id = @everybody ORDER BY app`, cask.Args{"everybody": everybody})
+}
+
 func (s *Store) ListActivePrincipals(ctx context.Context, app string) ([]string, error) {
 	return s.db.List[string](ctx, "SELECT id FROM ("+principalsQuery+" EXCEPT SELECT id FROM deleted_principals WHERE app_id = @app) p (id) ORDER BY id", cask.Args{"app": app})
 }

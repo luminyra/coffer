@@ -222,6 +222,10 @@ func (s *Server) Holdings(ctx context.Context, app, id string) (Holdings, error)
 	return s.svc.Queries().Holdings(ctx, app, id)
 }
 
+// Apps returns the apps of which coffer keeps something and never heard that they
+// were deleted.
+func (s *Server) Apps(ctx context.Context) ([]string, error) { return s.svc.Queries().Apps(ctx) }
+
 // AppDeleted removes what coffer keeps for an app that ward deleted.
 func (s *Server) AppDeleted(ctx context.Context, app string, at time.Time) error {
 	return s.svc.AppDeleted(ctx, app, at)

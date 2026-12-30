@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- An app that Ward deleted without Coffer hearing of it is removed too, once Ward left it out of its answers for a day of hourly checks. Nothing is removed while Ward does not answer, or when most apps are missing.
+
+### Fixed
+
+- Removing a deleted app may take 5 minutes when the event comes over NATS, and no longer fails after 30 seconds.
+
 ## [0.15.0, sdk 0.3.1] - 2026-12-29
 
 Released as `v0.15.0`, `sdk/v0.3.1`.

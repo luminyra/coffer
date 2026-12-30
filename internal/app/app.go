@@ -46,6 +46,9 @@ type Options struct {
 	// Started, when set, is called once every listener accepts, with the
 	// bound address of each: "api" and "internal".
 	Started func(map[string]net.Addr)
+	// AppSweep is how often to look for apps that ward deleted without coffer
+	// hearing of it. Zero is an hour; a test has less time.
+	AppSweep time.Duration
 }
 
 // baseLogger is the logger before telemetry wraps it: the telemetry reports
@@ -318,6 +321,11 @@ func newService(c *ioc.Container) (*Service, error) {
 		}
 		deleter.Store(s)
 		schedule(jobs, ins, s, logger)
+		sweep := &apps.Sweep{
+			Directory: directory, Logger: logger, Apps: s.Apps,
+			Remove: func(ctx context.Context, app string) error { return s.AppDeleted(ctx, app, time.Now()) },
+		}
+		jobs.Add(oteltick.Job(ins, tick.Job{Name: "apps.deleted", Schedule: tick.Every(cmp.Or(c.Need[Options]().AppSweep, time.Hour)), Run: sweep.Run}))
 		// The calling service, by its certificate or service token.
 		handler := m.identity.HTTP(s.Handler())
 		if cfg.AccessLog {

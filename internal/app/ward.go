@@ -73,7 +73,7 @@ func wardConsumer(cfg WardEvents, d *deleter, directory *apps.Directory, logger 
 		var consumer *dove.Consumer
 		consumer, err = dovenats.NewConsumer(dovenats.Config{JS: js, Stream: cfg.Stream},
 			dovenats.Subscription{Topic: event.Filter(cfg.SubjectPrefix, "", "*.deleted"), Group: cfg.Group},
-			deletions(d, directory, logger).Dove(), dove.ConsumerConfig{Concurrency: 2, Logger: logger.With(slog.String("source", "ward events"))})
+			deletions(d, directory, logger).Dove(), dove.ConsumerConfig{Concurrency: 2, HandlerTimeout: 5 * time.Minute, Logger: logger.With(slog.String("source", "ward events"))})
 		if err == nil {
 			return consumer, func(context.Context) error { nc.Close(); return nil }, nil
 		}

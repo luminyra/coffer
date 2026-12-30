@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -386,6 +387,90 @@ func TestDeletePrincipals(t *testing.T) {
 	}
 	if got := deleted(); got != "app "+leaver {
 		t.Fatalf("deleted %q", got)
+	}
+}
+
+// TestSweep has Ward delete an app of which coffer never heard: its credentials go,
+// though not while Ward refuses to say, and none of an app that Ward has.
+func TestSweep(t *testing.T) {
+	const lost, kept = "0198c0de-0000-7000-8000-000000000001", "0198c0de-0000-7000-8000-000000000002"
+	var refuses atomic.Bool
+	refuses.Store(true)
+	ward := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refuses.Load() {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		apps := []string{}
+		for _, id := range r.URL.Query()["app_id"] {
+			if id != lost {
+				apps = append(apps, `{"app_id":"`+id+`","name":"Kept"}`)
+			}
+		}
+		_, _ = io.WriteString(w, `{"apps":[`+strings.Join(apps, ",")+`]}`)
+	}))
+	t.Cleanup(ward.Close)
+	key, url := safe.GenerateKey(), casktest.URL(t, "COFFER_TEST_DATABASE_URL")
+	ctx, stop := context.WithCancel(t.Context())
+	bound, ended := make(chan map[string]net.Addr, 1), make(chan error, 1)
+	go func() {
+		ended <- Run(ctx, nil, Options{Log: io.Discard, AppSweep: 10 * time.Millisecond, Started: func(a map[string]net.Addr) { bound <- a }, Lookup: env(map[string]string{
+			"COFFER_DATABASE_URL": url, "COFFER_WARD_ORIGIN": ward.URL, "COFFER_KEYS": "1:" + key, "COFFER_DIGEST_KEY": key,
+			"COFFER_ADDR": "127.0.0.1:0", "COFFER_INTERNAL_ADDR": "127.0.0.1:0",
+		})})
+	}()
+	select {
+	case <-bound:
+	case err := <-ended:
+		t.Fatal(err)
+	}
+	defer func() {
+		stop()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+	}()
+	db, err := cask.Open("pgx", cask.PoolConfig{URL: url}, cask.Config{Dialect: cask.Postgres})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	for n, app := range []string{lost, kept} {
+		if _, err := db.Exec(t.Context(), `WITH c AS (INSERT INTO credentials (id, tenant, name, provider, kind, creator, registration_id, fingerprint)
+  VALUES (@id, @tenant, 'main', 'github', 'token', 'alice', 'k', '') RETURNING id)
+  INSERT INTO credential_versions (credential, version, ciphertext) SELECT id, 1, 'sealed' FROM c`,
+			cask.Args{"id": fmt.Sprintf("0198c0de-0000-7000-8000-00000000010%d", n), "tenant": app + "/org/org"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	usable := func() string {
+		t.Helper()
+		got, err := db.Get[string](t.Context(), `SELECT coalesce(string_agg(split_part(tenant, '/', 1), ' ' ORDER BY tenant), '') FROM credentials c
+  JOIN credential_versions v ON v.credential = c.id WHERE c.disabled_at IS NULL AND v.ciphertext IS NOT NULL`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	time.Sleep(time.Second) // a hundred checks
+	if got := usable(); got != lost+" "+kept {
+		t.Fatalf("while Ward refuses: %q", got)
+	}
+	refuses.Store(false)
+	until(t, "the deleted app's credential to go", func() bool { return usable() == kept })
+	// It is done with, and not deleted over and over.
+	deletedAt := func() time.Time {
+		t.Helper()
+		at, err := db.Get[time.Time](t.Context(), "SELECT deleted_at FROM deleted_principals WHERE app_id = @app AND id = ''", cask.Args{"app": lost})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	at := deletedAt()
+	time.Sleep(time.Second)
+	if again := deletedAt(); !again.Equal(at) {
+		t.Errorf("deleted at %v, and again at %v", at, again)
 	}
 }
 

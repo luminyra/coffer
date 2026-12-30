@@ -211,6 +211,10 @@ func (q *Queries) Audit(ctx context.Context, c domain.Caller, query wake.Query) 
 	return q.svc.auditor.Query(ctx, query)
 }
 
+// Apps returns the apps of which coffer keeps something and never heard that they
+// were deleted, by ID.
+func (q *Queries) Apps(ctx context.Context) ([]string, error) { return q.svc.store.ListActiveApps(ctx) }
+
 // Principals returns the users and machines of an app of whom coffer keeps
 // something and never heard that they were deleted, by ID.
 func (q *Queries) Principals(ctx context.Context, app string) ([]string, error) {

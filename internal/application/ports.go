@@ -314,6 +314,7 @@ type Store interface {
 	CleanExpiredParams(ctx context.Context, paramsTTLSeconds int64) (int64, error)
 	IsPrincipalKnown(ctx context.Context, app, id string) (bool, error)
 	HasSeenApp(ctx context.Context, app string) (bool, error)
+	ListActiveApps(ctx context.Context) ([]string, error)
 	ListActivePrincipals(ctx context.Context, app string) ([]string, error)
 	GetPrincipalHoldings(ctx context.Context, app, id string) (domain.Holdings, error)
 	IsDeletedPrincipal(ctx context.Context, app, id string) (bool, error)
