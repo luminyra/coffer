@@ -15,7 +15,7 @@ import (
 	"uuid"
 
 	"github.com/luminyra/coffer/internal/domain"
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 	"github.com/luminyra/writ"
 )
 

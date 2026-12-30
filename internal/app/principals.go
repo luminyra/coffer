@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/luminyra/coffer"
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
-	"github.com/luminyra/ward/sdk/leavers"
+	"github.com/luminyra/ward/sdk/go/leavers"
 )
 
 // DeletePrincipals finds the users and machines of an app whom Ward deleted

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 	"github.com/luminyra/writ"
 )
 

@@ -17,15 +17,15 @@ fmt-check: ## Check formatting
 tidy: ## Verify module metadata against the published dependencies
 	$(GO) mod tidy -diff
 	cd event && $(GO) mod tidy -diff
-	cd sdk && $(GO) mod tidy -diff
+	cd sdk/go && $(GO) mod tidy -diff
 
 vet: ## Run static analysis
 	$(GO) vet ./...
 	cd event && $(GO) vet ./...
-	cd sdk && $(GO) vet ./...
+	cd sdk/go && $(GO) vet ./...
 
 fix: ## Fail if go fix would change a file (the CI gate)
-	@status=0; for dir in . event sdk; do \
+	@status=0; for dir in . event sdk/go; do \
 		out=$$(cd "$$dir" && $(GO) fix -diff ./...) || status=1; \
 		if [ -n "$$out" ]; then printf '%s\n' "$$out"; status=1; fi; \
 	done; exit $$status
@@ -33,7 +33,7 @@ fix: ## Fail if go fix would change a file (the CI gate)
 test: ## Run randomized race tests
 	$(GO) test -race -shuffle=on -count=1 ./...
 	cd event && $(GO) test -race -shuffle=on -count=1 ./...
-	cd sdk && $(GO) test -race -shuffle=on -count=1 ./...
+	cd sdk/go && $(GO) test -race -shuffle=on -count=1 ./...
 
 integration: ## Run the PostgreSQL integration tests in Docker
 	sh integration.sh

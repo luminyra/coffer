@@ -15,7 +15,7 @@ import (
 	"time"
 	"uuid"
 
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 	"github.com/luminyra/seal/safe"
 	"github.com/luminyra/wake"
 	"github.com/luminyra/ward/authz"

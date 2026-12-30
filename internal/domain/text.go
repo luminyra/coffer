@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"unicode"
 
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 )
 
 // maxMarks is how many characters Hidden lists.

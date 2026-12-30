@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 	"github.com/luminyra/resil"
 	"github.com/luminyra/ward/authz"
 )

@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/luminyra/coffer/internal/domain"
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 )
 
 // DisableCredential stops every use of a credential, for good. Disabling a

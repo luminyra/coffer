@@ -12,7 +12,7 @@ import (
 	"github.com/luminyra/obs/telemetry"
 	"github.com/luminyra/sl"
 	"github.com/luminyra/srv"
-	"github.com/luminyra/ward/sdk/leavers"
+	"github.com/luminyra/ward/sdk/go/leavers"
 )
 
 // Check checks the configuration that args name and says so on stdout. With

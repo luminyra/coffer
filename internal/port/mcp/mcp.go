@@ -14,7 +14,7 @@ import (
 	"github.com/luminyra/coffer/internal/application"
 	"github.com/luminyra/coffer/internal/domain"
 	porthttp "github.com/luminyra/coffer/internal/port/http"
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 	"github.com/luminyra/dock"
 	"github.com/luminyra/trans"
 )

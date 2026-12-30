@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/luminyra/coffer/event"
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 	"github.com/luminyra/dove"
 	"github.com/luminyra/dove/outbox"
 	"github.com/luminyra/hail"

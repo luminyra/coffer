@@ -13,7 +13,7 @@ import (
 
 	"github.com/luminyra/coffer/event"
 	"github.com/luminyra/coffer/internal/domain"
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 )
 
 // digestOf identifies what an invocation does. An approval is for a digest,

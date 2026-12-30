@@ -7,7 +7,7 @@ import (
 	"uuid"
 
 	"github.com/luminyra/coffer/internal/domain"
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 )
 
 func (s *Service) grantOf(ctx context.Context, c domain.Caller, key string, digest []byte) (string, error) {

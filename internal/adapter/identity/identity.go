@@ -10,7 +10,7 @@ import (
 
 	"github.com/luminyra/coffer/internal/application"
 	"github.com/luminyra/coffer/internal/domain"
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 	"github.com/luminyra/conc"
 	"github.com/luminyra/memo"
 	"github.com/luminyra/ward/authz"

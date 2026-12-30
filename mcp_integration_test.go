@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	coffersdk "github.com/luminyra/coffer/sdk"
+	coffersdk "github.com/luminyra/coffer/sdk/go"
 )
 
 func withMCP(o *Options) { o.MCP = &MCPOptions{Version: "test"} }
