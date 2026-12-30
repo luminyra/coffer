@@ -325,3 +325,11 @@ type Page[T any] struct {
 	Items []T    `json:"items"`
 	Next  string `json:"next,omitzero"`
 }
+
+// WhoAmI describes the current caller within the active tenant.
+type WhoAmI struct {
+	ID           string `json:"id"`
+	Name         string `json:"name,omitzero"`
+	Organization string `json:"organization_id,omitzero"`
+	Manager      bool   `json:"manager"`
+}

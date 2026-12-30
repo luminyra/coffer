@@ -129,6 +129,12 @@ func (c *Client) with(ctx context.Context, token, method, path, id string, in, o
 	return c.send(ctx, token, method, strings.Replace(path, "{id}", id, 1), "", in, out)
 }
 
+// Me returns the caller's identity and management rights.
+func (c *Client) Me(ctx context.Context, token string) (out WhoAmI, err error) {
+	err = c.send(ctx, token, http.MethodGet, "me", "", nil, &out)
+	return
+}
+
 // Actions returns the actions that the caller, an agent, has grants for.
 func (c *Client) Actions(ctx context.Context, token string) (out []Action, err error) {
 	err = c.send(ctx, token, http.MethodGet, "actions", "", nil, &out)
@@ -294,13 +300,20 @@ func (c *Client) Deny(ctx context.Context, token, id, reason string) (out Invoca
 // InvocationFilter narrows a list of invocations. Empty fields do not.
 type InvocationFilter struct {
 	Actor, Action, State string
+	// Unreviewed limits results to invocations without a review.
+	Unreviewed bool
 	// Credential is the credential's ID.
 	Credential string
 }
 
 // Invocations lists the invocations, without their results.
 func (c *Client) Invocations(ctx context.Context, token string, f InvocationFilter, p Paging) (out Page[Invocation], err error) {
-	err = c.send(ctx, token, http.MethodGet, "invocations"+p.query("actor", f.Actor, "action", f.Action, "state", f.State, "credential_id", f.Credential), "", nil, &out)
+	var reviewed string
+	if f.Unreviewed {
+		reviewed = "false"
+	}
+	query := p.query("actor", f.Actor, "action", f.Action, "state", f.State, "credential_id", f.Credential, "reviewed", reviewed)
+	err = c.send(ctx, token, http.MethodGet, "invocations"+query, "", nil, &out)
 	return
 }
 
