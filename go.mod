@@ -8,13 +8,13 @@ require (
 	github.com/luminyra/cask/postgres v0.1.0
 	github.com/luminyra/codec v0.7.1
 	github.com/luminyra/coffer/event v0.1.0
-	github.com/luminyra/coffer/sdk v0.3.0
+	github.com/luminyra/coffer/sdk v0.4.0
 	github.com/luminyra/conc v0.6.0
 	github.com/luminyra/conf v0.7.0
 	github.com/luminyra/disc v0.6.0
 	github.com/luminyra/disc/consul v0.6.0
 	github.com/luminyra/dock v0.3.0
-	github.com/luminyra/dove v0.6.0
+	github.com/luminyra/dove v0.7.0
 	github.com/luminyra/dove/nats v0.10.0
 	github.com/luminyra/dove/outbox v0.6.0
 	github.com/luminyra/hail v0.10.0
@@ -36,7 +36,7 @@ require (
 	github.com/luminyra/wake v0.4.0
 	github.com/luminyra/ward/authz v0.3.0
 	github.com/luminyra/ward/event v0.6.0
-	github.com/luminyra/ward/sdk v0.14.1-0.20261230135248-22fe97ec9ad4
+	github.com/luminyra/ward/sdk v0.15.0
 	github.com/luminyra/writ v0.5.0
 	github.com/luminyra/writ/otelwrit v0.3.0
 	github.com/luminyra/writ/writsql v0.7.0

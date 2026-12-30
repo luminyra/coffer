@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-31
+
+Released as `v0.16.0`.
+
+### Dependencies
+
+- Require `coffer/sdk v0.4.0`, `dove v0.7.0`, `ward/sdk v0.15.0`.
+
 ### Added
 
 - An app that Ward deleted without Coffer hearing of it is removed too, once Ward left it out of its answers for a day of hourly checks. Nothing is removed while Ward does not answer, or when most apps are missing.
