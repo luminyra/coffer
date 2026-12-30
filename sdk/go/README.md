@@ -41,7 +41,7 @@ The default limit is 50 and the maximum is 200. Audit uses Wake's query and page
 Use `errors.Is` with `ErrInvalid`, `ErrDenied`, `ErrConflict`, `ErrLimited`
 and `ErrUnavailable`. Inspect wrapped causes for context cancellation.
 
-For [events](../event/README.md), configure `Events.AppID` for your Ward app.
+For [events](../../event/README.md), configure `Events.AppID` for your Ward app.
 Use `Webhook.Handler` for HTTP or `Subjects`, `Events.Dove` and `NewConsumer`
 for messaging. Deduplicate by event ID across deliveries and transports.
 

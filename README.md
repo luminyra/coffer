@@ -6,9 +6,9 @@ Coffer lets an AI agent act on an outside service, such as GitHub, with a creden
 
 <p align="center"><img src="https://images.luminyra.dev/luminyra/github/coffer/cover.webp" alt="A paper ticket hangs from a locked indigo chest." width="640"></p>
 
-**Client SDKs** · [TypeScript](clients/typescript) · [Swift](clients/apple) · [Kotlin](clients/android)
+**Client SDKs** · [TypeScript](sdk/typescript) · [Swift](sdk/swift) · [Kotlin](sdk/kotlin)
 
-Use these clients for credentials, grants and approvals. Keep application secrets on the backend with the [Go SDK](sdk).
+Use these clients for credentials, grants and approvals. Keep application secrets on the backend with the [Go SDK](sdk/go).
 
 [Ward](https://github.com/luminyra/ward) says who is calling. Coffer decides what they may do.
 
@@ -45,7 +45,7 @@ An agent uses one of three ways, all with its Ward access token, which is normal
 
 - **MCP** at `/mcp`, off by default. It lists only the actions the agent has a grant for, as tools named like `github_issues_list`.
 - **HTTP**: `GET /v1/actions`, `POST /v1/invocations`, `GET /v1/invocations/{id}`.
-- **Go**: the client module [`github.com/luminyra/coffer/sdk`](sdk), whose package is named `coffer`.
+- **Go**: the client module [`github.com/luminyra/coffer/sdk`](sdk/go), whose package is named `coffer`.
 
 ```sh
 curl https://coffer.example/v1/invocations \

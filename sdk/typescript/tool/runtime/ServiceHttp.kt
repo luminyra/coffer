@@ -1,4 +1,4 @@
-// Shared by every Luminyra client and written by clients/typescript/tool/generate.mjs. Do not edit here.
+// Shared by every Luminyra client and written by sdk/typescript/tool/generate.mjs. Do not edit here.
 package dev.luminyra.{{client}}
 
 import java.io.IOException
