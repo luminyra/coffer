@@ -2,20 +2,9 @@ package dev.luminyra.coffer
 
 import kotlin.test.*
 import kotlinx.coroutines.runBlocking
-import okhttp3.*
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okio.Buffer
 
 class ClientTest {
     private val base = "https://api.test/gateway"
-    private fun mock(handler: (Request) -> Response) = OkHttpClient.Builder()
-        .addInterceptor { handler(it.request()) }.build()
-
-    private fun Request.reply(json: String = "{}", status: Int = 200) = Response.Builder()
-        .request(this).protocol(Protocol.HTTP_1_1).code(status).message("test")
-        .body(json.toResponseBody()).build()
-
-    private fun Request.text() = Buffer().also { body!!.writeTo(it) }.readUtf8()
 
     @Test fun rejectServiceCredentialsBeforeTransport() = runBlocking {
         val client = mock { error("Unexpected transport call") }
@@ -27,8 +16,7 @@ class ClientTest {
 
     @Test fun readErrorDetailsAndBackoff() = runBlocking {
         val client = mock {
-            it.reply("""{"message":"slow","details":[{"reason":"LIMIT"}]}""", 429)
-                .newBuilder().header("Retry-After", "10").build()
+            Reply("""{"message":"slow","details":[{"reason":"LIMIT"}]}""", 429, "Retry-After" to "10")
         }
         val http = ServiceHttp(base, { "user" }, client)
         val error = assertFailsWith<HttpError> { http.request<Unit>("GET", "/test") }
@@ -38,19 +26,19 @@ class ClientTest {
     }
 
     @Test fun auditFilterAndReviewDigest() = runBlocking {
-        val requests = mutableListOf<Request>()
+        val requests = mutableListOf<Sent>()
         val client = CofferClient(base, { "user" }, mock {
             requests += it
-            if (it.method == "GET") it.reply("""{"events":[],"next":"b"}""")
-            else it.reply("""{"id":"i","request_id":"r","action":"a","action_version":1,"effect":"e","credential":"c","state":"s","created_at":"t"}""")
+            if (it.method == "GET") Reply("""{"events":[],"next":"b"}""")
+            else Reply("""{"id":"i","request_id":"r","action":"a","action_version":1,"effect":"e","credential":"c","state":"s","created_at":"t"}""")
         })
         val result = client.audit(CofferAuditQuery(cursor = "a", resourceId = "id"))
         assertEquals("b", result.next)
-        assertEquals("id", requests.first().url.queryParameter("resource_id"))
+        assertEquals("id", requests.first().url.parameters["resource_id"])
         assertFailsWith<IllegalArgumentException> { client.approve("i", " ") }
         assertFailsWith<IllegalArgumentException> { client.destroy("c", -1) }
         client.approve("i", "hash")
-        assertEquals("""{"digest":"hash"}""", requests.last().text())
+        assertEquals("""{"digest":"hash"}""", requests.last().body)
         assertEquals(2, requests.size)
         assertFalse(CofferRegistration("n", "p", "k", "private").toString().contains("private"))
     }
@@ -63,7 +51,7 @@ class ClientTest {
         val states = ArrayDeque(listOf("waiting", "approved", "approved", "pending", "unknown"))
         val client = CofferClient(base, { "user" }, mock {
             check(it.method == "GET")
-            it.reply(snapshot(states.removeFirst()))
+            Reply(snapshot(states.removeFirst()))
         })
         assertEquals("approved", client.awaitApproval("i", pollMillis = 1).state)
         assertEquals("unknown", client.awaitInvocation("i", pollMillis = 1).state)
@@ -72,8 +60,8 @@ class ClientTest {
     @Test fun timeoutNeverChangesDecisionAndConsentUsesReviewedDigest() = runBlocking {
         val writes = mutableListOf<String>()
         val client = CofferClient(base, { "user" }, mock {
-            if (it.method == "POST") writes += it.text()
-            it.reply(snapshot(if (it.method == "GET") "waiting" else "approved"))
+            if (it.method == "POST") writes += it.body
+            Reply(snapshot(if (it.method == "GET") "waiting" else "approved"))
         })
         assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> {
             client.awaitApproval("i", timeoutMillis = 50)
