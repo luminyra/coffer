@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `/console/mcp` serves the managers' API as MCP tools, for an AI that works as the manager who signed it in: the same token, rules and audit. The audit has what it changes with `mcp` and the client's name as `client.user_agent`. Agents keep `/mcp`, which is as before.
+
+### Dependencies
+
+- Requires `dock v0.3.2-0.20270102154130-1453c1c01ab1`.
+
 ## [sdk/typescript 0.1.1] - 2026-12-31
 
 Released as `sdk/typescript/v0.1.1`.

@@ -28,17 +28,22 @@ const (
 // Endpoint answers a request of an authenticated caller.
 type Endpoint func(r *http.Request, c domain.Caller) (any, error)
 
-// Handler serves coffer's HTTP REST API and optionally mounts an MCP handler.
+// Handler serves coffer's HTTP REST API, the same as tools at ConsolePath, and
+// optionally mounts an MCP handler for agents.
 type Handler struct {
-	svc  *application.Service
-	cors trans.Middleware
-	mcp  http.Handler
+	svc     *application.Service
+	cors    trans.Middleware
+	api     http.Handler
+	console http.Handler
+	mcp     http.Handler
 }
 
 // Options configure the HTTP API handler.
 type Options struct {
 	CORSOrigins []string
 	MCP         http.Handler
+	// Version is coffer's own, which MCP clients at ConsolePath are told.
+	Version string
 }
 
 // New validates CORS settings and constructs an HTTP Handler.
@@ -52,7 +57,13 @@ func New(svc *application.Service, o Options) (*Handler, error) {
 	if err := cors.Validate(); err != nil {
 		return nil, err
 	}
-	return &Handler{svc: svc, cors: trans.CORS(cors), mcp: o.MCP}, nil
+	h := &Handler{svc: svc, cors: trans.CORS(cors), mcp: o.MCP}
+	mux := http.NewServeMux()
+	h.routes(func(pattern string, ep Endpoint, manager bool) { mux.Handle(pattern, h.Serve(ep, manager)) })
+	h.api = mux
+	var err error
+	h.console, err = newConsole(mux, o.Version)
+	return h, err
 }
 
 // ExtractBearerToken validates and extracts the Authorization Bearer token.
@@ -64,10 +75,21 @@ func ExtractBearerToken(r *http.Request) (string, error) {
 	return token, nil
 }
 
-// Handler returns the http.Handler serving /v1/* and (when configured) /mcp.
+// Handler returns the http.Handler serving /v1/*, ConsolePath and (when
+// configured) /mcp.
 func (h *Handler) Handler() http.Handler {
+	root := http.NewServeMux()
+	root.Handle("/", h.cors(h.api))
+	root.Handle(ConsolePath, h.console)
+	if h.mcp != nil {
+		root.Handle("/mcp", h.mcp)
+	}
+	return trans.Chain(root, trans.Recover(nil))
+}
+
+// routes names every route of the API, and whether it is for managers alone.
+func (h *Handler) routes(handle func(pattern string, ep Endpoint, manager bool)) {
 	q := h.svc.Queries()
-	mux := http.NewServeMux()
 	// For agents. Each checks for itself what its caller may do.
 	for pattern, ep := range map[string]Endpoint{
 		"GET /v1/me":           func(_ *http.Request, c domain.Caller) (any, error) { return q.WhoAmI(c), nil },
@@ -77,7 +99,7 @@ func (h *Handler) Handler() http.Handler {
 			return q.LookInvocation(r.Context(), c, r.PathValue("id"))
 		},
 	} {
-		mux.Handle(pattern, h.Serve(ep, false))
+		handle(pattern, ep, false)
 	}
 	// For managers, which Serve checks before anything else.
 	for pattern, ep := range map[string]Endpoint{
@@ -163,14 +185,8 @@ func (h *Handler) Handler() http.Handler {
 		},
 		"GET /v1/audit": h.getAudit,
 	} {
-		mux.Handle(pattern, h.Serve(ep, true))
+		handle(pattern, ep, true)
 	}
-	root := http.NewServeMux()
-	root.Handle("/", h.cors(mux))
-	if h.mcp != nil {
-		root.Handle("/mcp", h.mcp)
-	}
-	return trans.Chain(root, trans.Recover(nil))
 }
 
 // Serve authenticates the caller, applies the limit of agents, and turns
@@ -180,6 +196,7 @@ func (h *Handler) Serve(ep Endpoint, manager bool) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		r.Body = http.MaxBytesReader(w, r.Body, MaxBody)
+		r = labeled(r)
 		result, err := h.answer(r, ep, manager)
 		if err != nil {
 			return StatusError{Status: StatusOf(err), Err: err}

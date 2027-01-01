@@ -175,6 +175,7 @@ func newServer(ctx context.Context, cfg Config, db *cask.DB, people coffer.Ident
 		DB: db, Identity: people, Keys: keys, DigestKey: digest, Events: events, Layers: layers,
 		PerCaller: cfg.Limits.PerCaller, PerCredential: cfg.Limits.PerCredential,
 		Retention: coffer.Retention(cfg.Retention), ConsoleURL: cfg.ConsoleURL, CORSOrigins: cfg.CORSOrigins, MCP: mcp,
+		Version: srv.Version(),
 	})
 	if err != nil {
 		return nil, redact("cannot initialize the Coffer schema or keys", err, cfg.Database)

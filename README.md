@@ -192,6 +192,15 @@ It takes nobody for deleted whom Ward does not say to be gone, by the [rules all
 
 Managers sign in at Ward with the app the machines belong to. Set `COFFER_SERVER` and `COFFER_APP` on [Deck](https://github.com/luminyra/deck#coffer) to Coffer's service root and that app's ID. On Coffer, set `COFFER_CONSOLE_URL` to Deck's base URL, such as `https://deck.example.com`. Waiting agents receive links to `#/coffer/approvals/<id>`. Set `COFFER_CORS_ORIGINS` to Deck's origin only if browsers call the API across origins.
 
+### For an AI
+
+`/console/mcp`, on the same address as the API, serves what managers do as tools over MCP (Streamable HTTP), such as `list_approvals`, `create_grant` and `disable_credential`. [Deck](https://github.com/luminyra/deck)'s MCP endpoint reaches it there. It is not `/mcp`, which is for agents, and `COFFER_MCP_ENABLED` does not concern it.
+
+- **It is the manager's own access.** It takes the same token as the API, for the organization that the token speaks for, and refuses everybody who is not a manager, agents included. A call goes through the same handlers, so the rules, digests, idempotency keys and the audit are the same.
+- **Nothing is asked twice.** A change takes effect at once. An AI that works as a manager can approve what an agent asked for, and a text in that request may try to talk it into it.
+- **A secret that an AI registers passes through its conversation.** Register it in the console when that is not wanted.
+- **The audit** has such a change with the manager as the actor, and `mcp` and the client's name as `client.user_agent`.
+
 With `[identity]`, put a reverse proxy between browsers and the API: it shows them a public certificate, calls Coffer with a certificate of its own from the platform, and keeps `identity.client_certs = "require"`. If `identity.callers` is set, add the proxy to it.
 
 `client_certs = "optional"` is not a way around the proxy. It holds for the whole API, `/mcp` included: whoever can reach the port and has a token, be it a stolen one, then needs no certificate, and `identity.callers` does not apply to whoever shows none. Browsers would still refuse Coffer's certificate, unless every computer trusts the platform's authority.

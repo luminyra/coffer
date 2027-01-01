@@ -91,6 +91,9 @@ type Options struct {
 	CORSOrigins []string
 	// MCP, when not nil, serves the actions as MCP tools at /mcp.
 	MCP *MCPOptions
+	// Version is coffer's own. MCP clients of managers, at /console/mcp, are
+	// told.
+	Version string
 	// Events, when not nil, tells others of approvals.
 	Events *EventOptions
 	// Layers wrap every command, outermost first, outside coffer's own log,
@@ -163,7 +166,7 @@ func New(ctx context.Context, o Options) (*Server, error) {
 			return nil, err
 		}
 	}
-	httpHandler, err := porthttp.New(svc, porthttp.Options{CORSOrigins: o.CORSOrigins, MCP: mcpHandler})
+	httpHandler, err := porthttp.New(svc, porthttp.Options{CORSOrigins: o.CORSOrigins, MCP: mcpHandler, Version: o.Version})
 	if err != nil {
 		return nil, err
 	}
