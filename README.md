@@ -196,7 +196,7 @@ Managers sign in at Ward with the app the machines belong to. Set `COFFER_SERVER
 
 `/console/mcp`, on the same address as the API, serves what managers do as tools over MCP (Streamable HTTP), such as `list_approvals`, `create_grant` and `disable_credential`. [Deck](https://github.com/luminyra/deck)'s MCP endpoint reaches it there. It is not `/mcp`, which is for agents, and `COFFER_MCP_ENABLED` does not concern it.
 
-- **It is the manager's own access.** It takes the same token as the API, for the organization that the token speaks for, and refuses everybody who is not a manager, agents included. A call goes through the same handlers, so the rules, digests, idempotency keys and the audit are the same.
+- **It is the manager's own access.** It takes the same token as the API, for the organization that the token speaks for, which the manager picks on Ward's page when the client signs in, and refuses everybody who is not a manager, agents included. A call goes through the same handlers, so the rules, digests, idempotency keys and the audit are the same.
 - **Nothing is asked twice.** A change takes effect at once. An AI that works as a manager can approve what an agent asked for, and a text in that request may try to talk it into it.
 - **A secret that an AI registers passes through its conversation.** Register it in the console when that is not wanted.
 - **The audit** has such a change with the manager as the actor, and `mcp` and the client's name as `client.user_agent`.
